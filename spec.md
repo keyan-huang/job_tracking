@@ -177,9 +177,18 @@ _Agreed December 2, 2026. Steps 1–3 done December 2, 2026 in the local preview
 ### Repository safety checkpoint
 
 - Created private code archives and verified Git bundles for both projects under the existing private integration-backup folder. The Jobpot code archive includes current uncommitted and untracked source changes, excluding local secrets, databases, dependencies, and generated build output.
-- Created a separate local checkout of `job_tracking` and its `integration/jobpot` branch. The integrated source has not yet been copied into it.
-- The connected GitHub tool currently reports read-only access to the destination; publishing will require authorized write access.
-- No commits, pushes, deployments, new database exports/imports, helper changes, or schedule changes in this checkpoint. The earlier database backups remain separate; take fresh backups before any later live transfer.
+- Created an approved local Jobpot checkpoint on a new branch, without changing its original `main` branch. With explicit permission, corrected only that unpushed checkpoint to use the destination GitHub username and private no-reply address. Previously published commits were not rewritten, and global Git settings were not changed.
+- Copied the complete checkpoint into a separate `job_tracking` checkout on `integration/jobpot`. The integration merge retains both original main histories; the tracking checkout contains the complete app rather than depending on the original source folder. Other original Jobpot branches remain preserved locally and in private recovery backups.
+- Replaced the standalone tracker's push-triggered deployment workflow in the local integration branch with lint/build/helper checks only. The remote workflow and live services remain unchanged. Updated the privacy/support link to the tracking repository.
+- The connected GitHub tool is read-only, but authorized native Git publishing access to the destination was verified with a dry run. The user explicitly approved creating the integration commit and uploading only `integration/jobpot`, including its public source/history and checks-only workflow.
+- Neither original `main` branch is changed by the review-branch upload. No deployments, new database exports/imports, helper changes, or schedule changes are authorized by it. The earlier database backups remain separate; take fresh backups before any later live transfer.
+
+### Repository preview checkpoint
+
+- The independent tracking-checkout preview runs at http://127.0.0.1:5175 with its own local database and helper port 47823. It contains only made-up records; it does not share either original local database or the live database.
+- Checked lint, typecheck/production build, and the 15 existing isolated helper tests. Checked sign-up, profile/resume storage, three application statuses, notes/contact details, Matches separation, and account isolation through the local API.
+- Checked sign-in, the dashboard's three applications, and the new repository's support link in a separate Edge session. The real helper and Gmail were intentionally not connected; their unavailable message is expected in this preview.
+- The user accepted this preview and approved the public review-branch upload with the GitHub-private commit identity. The originals remain unchanged. Review-branch publication does not approve merging into `main`, transferring real data, helper cutover, launch, or retiring either original.
 
 ### Execution order
 

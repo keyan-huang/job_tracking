@@ -1,5 +1,5 @@
 const UPDATED = 'December 2, 2026'
-const ISSUES_URL = 'https://github.com/ilovehky/Jobpot/issues'
+const ISSUES_URL = 'https://github.com/keyan-huang/job_tracking/issues'
 
 export function PrivacyPage() {
   return (

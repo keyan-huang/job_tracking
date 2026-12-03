@@ -2,6 +2,10 @@
 
 A website for job seekers that works with an AI agent (GitHub Copilot first) to run a daily job search. See [spec.md](spec.md) for the product spec and [skills.md](skills.md) for the agent skills.
 
+The complete integrated app now lives in [job_tracking](https://github.com/keyan-huang/job_tracking): Matches, Job dashboard, Insights, Profile, the API, local helper, and agent skills. It uses Jobpot's React/Vite/Worker foundation, not the old standalone tracker's build or shared password. Both original main histories are retained by the integration merge.
+
+The repository move is prepared on `integration/jobpot` for review. Publishing this branch does not import applications, move a Cloudflare database, or publish a website.
+
 ## Run it locally
 
 Needs Node.js 20 or newer.
@@ -24,6 +28,18 @@ npm run preview:helper     # optional: test helper on port 47822 (no schedule, n
 ```
 
 To start over, stop both, then run `npm run preview:reset` and repeat the steps above.
+
+### Repository-move review
+
+During the move, the tracking checkout's review site uses http://127.0.0.1:5175 so it does not replace either original localhost preview. Its database is this checkout's own `.wrangler/preview/state`; its helper port is 47823, with no helper running or real Gmail connection.
+
+To restart that review site from this checkout:
+
+```sh
+JOBPOT_STATE_DIR=.wrangler/preview/state VITE_HELPER_PORT=47823 npm run dev -- --host 127.0.0.1 --port 5175 --strictPort
+```
+
+The review database contains a made-up account (`riley@example.com` / `preview-only-password`) and three made-up applications. Do not run `preview:seed` against this alternate port: that command targets the standard localhost:5174 preview.
 
 ## Connect your computer (daily search)
 
@@ -73,3 +89,13 @@ Users then click **Connect Gmail** on the Job dashboard, or run `node helper/job
 | `npm run deploy` | Build and publish to Cloudflare (needs `npx wrangler login`) |
 | `npm run db:migrate:remote` | Apply database migrations to the live Cloudflare database |
 | `npm run cf-typegen` | Regenerate Cloudflare types after editing `wrangler.jsonc` |
+
+## Publishing and retiring the original repository
+
+The integration branch replaces the standalone tracker's automatic production workflow with checks only. Pushes and pull requests run lint, build, and the isolated helper tests; they do not deploy, migrate databases, or use Cloudflare credentials. Publishing the review branch leaves remote `main` and its existing workflow unchanged. Merging into `main` and deploying production each require separate approval.
+
+Keep the existing Jobpot Worker and D1 database for the first release. Before running any remote migration or deploy command, confirm the Cloudflare account, Worker, database, and credentials; the old tracker's database and shared-password setup are not the integrated app's destination.
+
+Keep personal data, local secrets, and database/recovery backups outside GitHub. Test on a separate local database with made-up records before importing anything real.
+
+The helper service and daily schedule remember the local source folder they were installed from. At the approved cutover, reinstall them from this checkout, verify the website connection and daily settings, and check setup/support links before archiving the original repository. Do not remove the old local source folder before that check. No running helper or schedule is changed simply by copying the code.
