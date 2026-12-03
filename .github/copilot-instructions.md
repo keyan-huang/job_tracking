@@ -11,7 +11,6 @@ Product rules live in `spec.md`; read it before building features. When `spec.md
 - `npm run cf-typegen` regenerates `worker-configuration.d.ts` after any `wrangler.jsonc` change; never hand-edit it.
 - Test the helper against a throwaway account with `JOBPOT_HOME=/tmp/some-dir JOBPOT_NO_LAUNCHD=1 node helper/jobpot.mjs ...` (see Architecture); never run `unschedule` after a test, because it removes the real daily schedule.
 - Helper budget and upload-isolation checks: `node --test helper/jobpot.test.mjs` (fake Copilot, no AI calls). There is no automated API/UI suite yet. Verify API changes with `curl` against the dev server (send an `Origin: http://localhost:5173` header on POST/PUT, or the CSRF check returns 403) and UI changes with `playwright-cli --browser msedge`.
-- Private transfer checks: `node --test scripts/import-tracker.test.mjs` (made-up SQLite data; needs `sqlite3`). `scripts/import-tracker.mjs` only creates new private local copies outside Git; never point its output into a repo or execute its SQLite rehearsal SQL directly against production D1.
 - Local preview with made-up data: `npm run preview:migrate`, `npm run dev:preview` (http://localhost:5174, database in `.wrangler/preview/state` via `JOBPOT_STATE_DIR`), `npm run preview:seed`, optional `npm run preview:helper` (test helper on port 47822 via `VITE_HELPER_PORT`/`JOBPOT_PORT`, `JOBPOT_NO_LAUNCHD=1`). `npm run preview:reset` deletes it. Use the preview for integration work before touching real data.
 
 ## Architecture
