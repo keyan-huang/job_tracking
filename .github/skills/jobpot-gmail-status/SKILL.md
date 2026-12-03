@@ -1,6 +1,6 @@
 ---
 name: jobpot-gmail-status
-description: How Jobpot reads the user's Gmail to update the status of jobs they applied to. Use whenever Jobpot checks email for application updates, refreshes the Applied jobs dashboard (Tab 2), or the user asks whether a company has replied.
+description: How Jobpot reads the user's Gmail to update the status of jobs they applied to. Use whenever Jobpot checks email for application updates, refreshes the Job dashboard (Tab 2), or the user asks whether a company has replied.
 ---
 
 # Gmail status updates
@@ -9,7 +9,7 @@ Gmail access is read-only plus creating drafts. Never send, delete, archive, or 
 
 ## How it runs
 
-The helper does this (`helper/gmail.mjs`), during each daily search and when the user clicks **Check Gmail now** on the Applied tab (`jobpot gmail check` in a terminal):
+The helper does this (`helper/gmail.mjs`), during each daily search and when the user clicks **Check Gmail now** on the Job dashboard (`jobpot gmail check` in a terminal):
 
 1. Signs in with Google once (`jobpot gmail connect`); the refresh token stays in `~/.jobpot/gmail.json` on the user's computer.
 2. For each company the user applied to, searches Gmail for emails since the application date that mention the company, skipping emails it has already read.
@@ -41,7 +41,9 @@ Match on company name first, then job title. If one company has several applied 
 | Rejected | "Not moving forward", "decided to pursue other candidates", "position has been filled" |
 | No reply | No new email 30+ days after applying (set by Jobpot, not an email) |
 
-A status only moves forward, except Rejected, which can follow any status. If an email is unclear, keep the current status and flag it as "Needs review".
+The Job dashboard also has **Recruiter screen** (between In review and Assessment) and **Withdrawn** (the user pulled out). Users set these by hand; emails don't set them, so the rules and the AI keep using the statuses above.
+
+A status only moves forward. Rejected can follow any status except Withdrawn; emails never change a Rejected or Withdrawn application. If an email is unclear, keep the current status and flag it as "Needs review".
 
 ## Output per update (when asked to classify)
 

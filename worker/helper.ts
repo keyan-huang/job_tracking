@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono'
 import { createMiddleware } from 'hono/factory'
 import { newSessionToken, sha256Hex } from './auth'
 import { applyRoutes, helperApplyRoutes } from './apply'
+import { dashboardRoutes } from './dashboard'
 import { helperInsightsRoutes, insightsRoutes } from './insights'
 import { aiWorkAuthorization, helperUsageRoutes, parseSelfId, privacyRoutes, usageStatement } from './privacy'
 import { readJson, requireUser, type AppEnv } from './session'
@@ -14,7 +15,7 @@ const MAX_DEVICES = 5
 const MAX_JOBS_PER_RUN = 100
 // D1 allows 100 bound parameters per statement; each job row uses 14.
 const JOB_ROWS_PER_INSERT = 7
-export const SITES = ['linkedin', 'indeed', 'company-pages', 'wellfound', 'builtin'] as const
+export const SITES = ['linkedin', 'indeed', 'company-pages', 'wellfound', 'builtin', 'ycombinator'] as const
 const RUN_STATUSES = ['completed', 'time-limit', 'request-limit', 'failed'] as const
 const JOB_WORK_TYPES = ['remote', 'hybrid', 'onsite', 'unknown'] as const
 
@@ -101,6 +102,7 @@ helperRoutes.route('/', applyRoutes)
 helperRoutes.use('/helper/apply/*', requireHelper)
 helperRoutes.route('/helper/apply', helperApplyRoutes)
 helperRoutes.route('/', statusRoutes)
+helperRoutes.route('/', dashboardRoutes)
 helperRoutes.use('/helper/gmail/*', requireHelper)
 helperRoutes.route('/helper/gmail', helperStatusRoutes)
 helperRoutes.route('/', insightsRoutes)
@@ -138,7 +140,8 @@ helperRoutes.get('/helper/status', requireUser, async (c) => {
       .all<{ device_name: string; created_at: number; last_used_at: number }>(),
     readSettings(c, userId),
     c.env.DB.prepare(
-      'SELECT id, started_at, finished_at, status, ai_requests, jobs_found FROM runs WHERE user_id = ? ORDER BY started_at DESC LIMIT 1',
+      // The hidden "added" run only holds applications added by hand or imported, so it isn't a search.
+      "SELECT id, started_at, finished_at, status, ai_requests, jobs_found FROM runs WHERE user_id = ? AND status != 'added' ORDER BY started_at DESC LIMIT 1",
     )
       .bind(userId)
       .first<{ id: string; started_at: number; finished_at: number; status: string; ai_requests: number | null; jobs_found: number }>(),
@@ -191,7 +194,7 @@ helperRoutes.get('/jobs', requireUser, async (c) => {
   const [jobs, settings] = await Promise.all([
     c.env.DB.prepare(
       `SELECT id, run_id, url, title, company, location, work_type, source, apply_url, posted_at, score, reason, found_at, applied_at
-       FROM jobs WHERE user_id = ? ORDER BY score DESC, found_at DESC LIMIT 300`,
+       FROM jobs WHERE user_id = ? AND origin = 'search' ORDER BY score DESC, found_at DESC LIMIT 300`,
     )
       .bind(userId)
       .all<{

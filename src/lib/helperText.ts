@@ -6,9 +6,15 @@ export const SITE_LABELS: Record<string, string> = {
   'company-pages': 'company career pages',
   wellfound: 'Wellfound',
   builtin: 'Built In',
+  ycombinator: 'Y Combinator',
 }
 
-const SOURCE_LABELS: Record<string, string> = { ...SITE_LABELS, 'company-pages': 'Company site' }
+const SOURCE_LABELS: Record<string, string> = {
+  ...SITE_LABELS,
+  'company-pages': 'Company site',
+  manual: 'Added by you',
+  import: 'Imported',
+}
 
 export function sourceLabel(source: string) {
   const key = source.toLowerCase()

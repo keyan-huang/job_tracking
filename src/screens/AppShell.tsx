@@ -1,20 +1,21 @@
 import { useEffect, useState } from 'react'
 import type { Me } from '../api'
-import { AppliedTab } from './AppliedTab'
+import { DashboardTab } from './DashboardTab'
 import { InsightsTab } from './InsightsTab'
 import { MatchesTab } from './MatchesTab'
 import { ProfileTab } from './ProfileTab'
 
 const TABS = [
   { id: 'matches', label: 'Matches' },
-  { id: 'applied', label: 'Applied' },
+  { id: 'dashboard', label: 'Job dashboard' },
   { id: 'insights', label: 'Insights' },
   { id: 'profile', label: 'Profile' },
 ] as const
 type TabId = (typeof TABS)[number]['id']
 
 function tabFromHash(): TabId {
-  const hash = window.location.hash.slice(1)
+  // The Job dashboard used to be called Applied; old links still open it.
+  const hash = window.location.hash.slice(1).replace(/^applied$/, 'dashboard')
   return TABS.some((tab) => tab.id === hash) ? (hash as TabId) : 'matches'
 }
 
@@ -48,14 +49,14 @@ export function AppShell({ me, onChanged, onSignOut, onDeleted }: Props) {
           </button>
         </div>
       </header>
-      <main className="page">
+      <main className={tab === 'dashboard' ? 'page page-wide' : 'page'}>
         <h1>{current.label}</h1>
         {tab === 'profile' ? (
           <ProfileTab me={me} onChanged={onChanged} onDeleted={onDeleted} />
         ) : tab === 'matches' ? (
           <MatchesTab />
-        ) : tab === 'applied' ? (
-          <AppliedTab />
+        ) : tab === 'dashboard' ? (
+          <DashboardTab />
         ) : (
           <InsightsTab />
         )}

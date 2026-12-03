@@ -1,5 +1,10 @@
 // Talks to the Jobpot helper running on this computer (helper/jobpot.mjs serve).
-const HELPER_URL = 'http://127.0.0.1:47821'
+// VITE_HELPER_PORT is only set by the local preview (npm run dev:preview), so it talks to a separate test helper.
+const HELPER_URL = `http://127.0.0.1:${import.meta.env.VITE_HELPER_PORT || 47821}`
+
+export const HELPER_OFFLINE = import.meta.env.VITE_HELPER_PORT
+  ? 'This preview needs its test helper. In your Jobpot folder, run: npm run preview:helper'
+  : 'Jobpot needs its helper running on this computer. Open Terminal in your Jobpot folder and run: node helper/jobpot.mjs service install'
 
 export class HelperOffline extends Error {
   constructor() {

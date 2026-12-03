@@ -1,4 +1,4 @@
-const UPDATED = 'November 17, 2026'
+const UPDATED = 'December 2, 2026'
 const ISSUES_URL = 'https://github.com/ilovehky/Jobpot/issues'
 
 export function PrivacyPage() {
@@ -28,7 +28,11 @@ export function PrivacyPage() {
           <li>Your resume file and its text, portfolio and LinkedIn links, target job titles, locations, and profile summary.</li>
           <li>Self-identification answers, if you choose to fill them in.</li>
           <li>Answers you typed into application forms, so Jobpot can fill them in next time. Passwords, Social Security numbers, and bank or card details are never saved.</li>
-          <li>Jobs found for you, which ones you applied to, and their status.</li>
+          <li>Jobs found for you, which ones you applied to, and their status history.</li>
+          <li>
+            What you add on the Job dashboard: applications you add yourself or import from a spreadsheet, notes, contacts
+            (names and how to reach them), salary, labels, stars, and job descriptions you save.
+          </li>
           <li>For each status update from Gmail: the email’s date, subject, and one short quote. Never the full email.</li>
           <li>Tailored resumes, cover letters, message drafts, insights, search settings, and how many AI requests were used each day.</li>
         </ul>
@@ -43,9 +47,9 @@ export function PrivacyPage() {
         <h2>The AI</h2>
         <p>
           Jobpot uses your own GitHub Copilot account, running on your computer. Jobpot has no AI service of its own. What
-          Copilot sees: your resume, profile, and job descriptions; and the text of an email when the rules can’t tell
+          Copilot sees: your resume, profile, and job descriptions (including ones you saved on the Job dashboard); and the text of an email when the rules can’t tell
           what it says. Your work authorization and sponsorship answers are shared only if you turn that on in Profile.
-          Your gender, race, veteran, and disability answers and your saved form answers are never sent to the AI. GitHub
+          Your gender, race, veteran, and disability answers, your saved form answers, and your Job dashboard notes and contacts are never sent to the AI. GitHub
           handles what Copilot receives under its own privacy statement.
         </p>
 
@@ -76,7 +80,7 @@ export function PrivacyPage() {
         <h2>Your choices</h2>
         <ul>
           <li>Edit your details, self-identification, and AI permission in Profile at any time.</li>
-          <li>Delete any saved answer in Profile, and disconnect Gmail in the Applied tab.</li>
+          <li>Delete any saved answer in Profile, and disconnect Gmail on the Job dashboard.</li>
           <li>
             Delete your account in Profile. This deletes everything above from the database right away and clears Jobpot
             from your computer. Copies in Cloudflare’s automatic database backups are gone within 30 days.

@@ -60,7 +60,8 @@ applyRoutes.post('/jobs/:id/applied', requireUser, async (c) => {
 })
 
 applyRoutes.delete('/jobs/:id/applied', requireUser, async (c) => {
-  await c.env.DB.prepare('UPDATE jobs SET applied_at = NULL WHERE id = ? AND user_id = ?')
+  // Applications added by hand or imported never came from Matches, so they can't move there.
+  await c.env.DB.prepare("UPDATE jobs SET applied_at = NULL WHERE id = ? AND user_id = ? AND origin = 'search'")
     .bind(c.req.param('id'), c.get('userId'))
     .run()
   return c.json({ ok: true })
@@ -180,15 +181,20 @@ helperApplyRoutes.post('/answers', async (c) => {
 
 helperApplyRoutes.get('/documents/:id', async (c) => {
   const row = await c.env.DB.prepare(
-    `SELECT d.kind, j.title, j.company, j.location, j.url, j.apply_url, j.reason
+    `SELECT d.kind, j.title, j.company, j.location, j.url, j.apply_url, j.reason, j.description
      FROM documents d JOIN jobs j ON j.id = d.job_id WHERE d.id = ? AND d.user_id = ?`,
   )
     .bind(c.req.param('id'), c.get('userId'))
-    .first<{ kind: DocKind; title: string; company: string; location: string; url: string; apply_url: string; reason: string }>()
+    .first<{ kind: DocKind; title: string; company: string; location: string; url: string; apply_url: string; reason: string; description: string }>()
   if (!row) return c.json({ error: 'Document not found.' }, 404)
+  // Applications added without a link have a private placeholder address instead of a web page.
+  const webLink = (url: string) => (/^https?:\/\//i.test(url) ? url : '')
   return c.json({
     kind: row.kind,
-    job: { title: row.title, company: row.company, location: row.location, url: row.url, applyUrl: row.apply_url, reason: row.reason },
+    job: {
+      title: row.title, company: row.company, location: row.location, url: webLink(row.url), applyUrl: webLink(row.apply_url),
+      reason: row.reason, description: row.description,
+    },
   })
 })
 

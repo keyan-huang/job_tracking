@@ -1,4 +1,5 @@
 import type { PDFFont, PDFPage } from 'pdf-lib'
+import { getDocument, type DocSummary } from '../api'
 
 // Document text format (written by the jobpot-resume-cover-letter skill):
 //   # Name            ## Section heading      ### Role or subheading
@@ -135,4 +136,12 @@ export function downloadBlob(blob: Blob, fileName: string) {
   link.download = fileName
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+// A finished tailored resume or cover letter as a PDF, named after the person and company.
+export async function documentBlob(doc: DocSummary, company: string) {
+  const full = await getDocument(doc.id)
+  const name = full.content.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? ''
+  const fileName = documentFileName(name, company, doc.kind as 'resume' | 'cover_letter')
+  return { blob: await documentPdf(full.content, fileName.replace(/\.pdf$/, '')), fileName }
 }

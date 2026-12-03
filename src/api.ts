@@ -113,7 +113,9 @@ export const getDocuments = () => api<{ documents: DocSummary[] }>('/documents')
 export const getDocument = (id: string) => api<DocSummary & { content: string }>(`/documents/${id}`)
 export const getAnswers = () => api<{ answers: SavedAnswer[] }>('/answers')
 
-export type AppStatus = 'applied' | 'in_review' | 'assessment' | 'interview' | 'offer' | 'rejected'
+export type AppStatus = 'applied' | 'in_review' | 'screen' | 'assessment' | 'interview' | 'offer' | 'rejected' | 'withdrawn'
+export type JobOrigin = 'search' | 'manual' | 'import'
+export type UpdateSource = 'gmail' | 'manual' | 'import'
 
 export type AppliedJob = {
   id: string
@@ -122,17 +124,74 @@ export type AppliedJob = {
   location: string
   url: string
   source: string
-  score: number
+  origin: JobOrigin
+  score: number | null
   appliedAt: number
+  appliedDateUnknown: boolean
   status: AppStatus
   displayStatus: AppStatus | 'no_reply'
   statusAt: number | null
+  furthest: AppStatus
   needsReview: boolean
   suggestedStatus: AppStatus | null
-  lastUpdate: { source: 'gmail' | 'manual'; quote: string; subject: string; emailDate: number | null } | null
+  salary: string
+  label: string
+  starred: boolean
+  updatedAt: number
+  lastUpdate: { source: UpdateSource; quote: string; subject: string; emailDate: number | null } | null
 }
 
 export const getApplied = () => api<{ jobs: AppliedJob[] }>('/applied')
+
+export type ContactPurpose = 'referral' | 'recruiter' | 'hiring_manager' | 'coffee_chat' | 'other'
+export type JobContact = { id: string; name: string; value: string; purpose: ContactPurpose; createdAt: number }
+
+export type JobDetails = {
+  id: string
+  title: string
+  company: string
+  location: string
+  url: string
+  applyUrl: string
+  source: string
+  origin: JobOrigin
+  score: number | null
+  reason: string
+  appliedAt: number | null
+  appliedDateUnknown: boolean
+  status: AppStatus
+  description: string
+  notes: string
+  salary: string
+  label: string
+  starred: boolean
+  contacts: JobContact[]
+  history: Array<{ status: AppStatus; source: UpdateSource | 'added'; at: number; subject: string; quote: string; unsure: boolean; dateUnknown: boolean }>
+}
+
+export const getJobDetails = (id: string) => api<JobDetails>(`/jobs/${id}/details`)
+
+export type ApplicationDraft = {
+  company: string
+  title: string
+  location?: string
+  url?: string
+  status?: string
+  appliedAt?: string
+  salary?: string
+  label?: string
+  notes?: string
+  description?: string
+}
+
+export type ImportResult = {
+  row: number
+  verdict: 'new' | 'duplicate' | 'possible_duplicate' | 'invalid'
+  message: string
+  company: string
+  title: string
+  status: AppStatus | null
+}
 
 export type InsightsContent = {
   total: number

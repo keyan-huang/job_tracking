@@ -5,7 +5,7 @@ description: How Jobpot drafts cold outreach messages to recruiters, hiring mana
 
 # Cold messages
 
-Draft only. Never send. Gmail drafts are saved to the user's Gmail Drafts folder with no recipient (the user adds one); LinkedIn drafts are shown with a Copy button on the Applied tab.
+Draft only. Never send. Gmail drafts are saved to the user's Gmail Drafts folder with no recipient (the user adds one); LinkedIn drafts are shown with a Copy button in the application's details on the Job dashboard.
 
 When the helper runs this unattended (the **Draft message** button), get the user's details with `jobpot profile` and the job with `jobpot describe <url>`, then reply with exactly these sections:
 

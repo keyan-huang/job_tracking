@@ -5,6 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:preview": "JOBPOT_STATE_DIR=.wrangler/preview/state VITE_HELPER_PORT=47822 vite --port 5174 --strictPort",
+    "preview:migrate": "wrangler d1 migrations apply jobpot --local --persist-to .wrangler/preview/state",
+    "preview:seed": "node scripts/preview.mjs seed",
+    "preview:helper": "node scripts/preview.mjs helper",
+    "preview:reset": "node scripts/preview.mjs reset",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "npm run build && vite preview",

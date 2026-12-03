@@ -15,6 +15,7 @@ type EligibleRow = {
   apply_url: string
   reason: string
   score: number
+  origin: string
   status: string
   applied_at: number
 }
@@ -22,7 +23,7 @@ type EligibleRow = {
 // Jobs Insights learns from: rejected, or no reply for 30+ days (still Applied or In review).
 async function eligibleJobs(c: Context<AppEnv>) {
   const rows = await c.env.DB.prepare(
-    `SELECT id, title, company, url, apply_url, reason, score, status, applied_at FROM jobs
+    `SELECT id, title, company, url, apply_url, reason, score, origin, status, applied_at FROM jobs
      WHERE user_id = ? AND applied_at IS NOT NULL
        AND (status = 'rejected' OR (status IN ('applied', 'in_review') AND COALESCE(status_at, applied_at) < ?))
      ORDER BY applied_at`,
@@ -31,6 +32,9 @@ async function eligibleJobs(c: Context<AppEnv>) {
     .all<EligibleRow>()
   return rows.results
 }
+
+// Added applications without a link use a private placeholder address, which isn't a web page.
+const webLink = (url: string) => (/^https?:\/\//i.test(url) ? url : '')
 
 type InsightsRow = { status: string; content: string; job_ids: string; error: string; updated_at: number }
 
@@ -62,7 +66,7 @@ insightsRoutes.get('/insights', requireUser, async (c) => {
       id: j.id,
       title: j.title,
       company: j.company,
-      url: j.url,
+      url: webLink(j.url),
       outcome: j.status === 'rejected' ? 'rejected' : 'no_reply',
     })),
     newSinceAnalysis: eligible.filter((j) => !analyzed.has(j.id)).length,
@@ -96,8 +100,9 @@ helperInsightsRoutes.get('/', async (c) => {
       id: j.id,
       title: j.title,
       company: j.company,
-      url: j.apply_url || j.url,
-      score: j.score,
+      url: webLink(j.apply_url) || webLink(j.url),
+      // Applications added by hand or imported were never scored.
+      score: j.origin === 'search' ? j.score : null,
       reason: j.reason,
       outcome: j.status === 'rejected' ? 'rejected' : 'no_reply',
     })),

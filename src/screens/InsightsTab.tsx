@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, getInsights, type Insights } from '../api'
 import { formatWhen } from '../lib/helperText'
-import { HelperOffline, helperOnline, refreshInsights } from '../lib/helperClient'
+import { HELPER_OFFLINE, HelperOffline, helperOnline, refreshInsights } from '../lib/helperClient'
 
-const HELPER_OFFLINE =
-  'Jobpot needs its helper running on this computer. Open Terminal in your Jobpot folder and run: node helper/jobpot.mjs service install'
 
 export function InsightsTab() {
   const [data, setData] = useState<Insights | null>(null)

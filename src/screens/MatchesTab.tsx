@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   api,
   ApiError,
-  getDocument,
   getDocuments,
   getHelperStatus,
   getJobs,
@@ -12,10 +11,11 @@ import {
   type Job,
   type Tier,
 } from '../api'
-import { documentFileName, documentPdf, downloadBlob } from '../lib/documentPdf'
+import { documentBlob, downloadBlob } from '../lib/documentPdf'
 import { formatClock, lastRunSentence, sourceLabel } from '../lib/helperText'
 import {
   blobToBase64,
+  HELPER_OFFLINE,
   HelperOffline,
   helperOnline,
   openApplication,
@@ -35,8 +35,6 @@ const DOC_LABELS: Record<Exclude<DocKind, 'outreach'>, { noun: string; write: st
   resume: { noun: 'resume', write: 'Write tailored resume' },
   cover_letter: { noun: 'cover letter', write: 'Write cover letter' },
 }
-const HELPER_OFFLINE =
-  'Jobpot needs its helper running on this computer. Open Terminal in your Jobpot folder and run: node helper/jobpot.mjs service install'
 
 function workTypeLabel(job: Job) {
   const label = WORK_TYPE_LABELS[job.workType]
@@ -50,13 +48,6 @@ function indexDocs(list: DocSummary[]): Docs {
   const docs: Docs = {}
   for (const doc of list) if (doc.kind !== 'outreach') docs[doc.jobId] = { ...docs[doc.jobId], [doc.kind]: doc }
   return docs
-}
-
-async function documentBlob(doc: DocSummary, company: string) {
-  const full = await getDocument(doc.id)
-  const name = full.content.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? ''
-  const fileName = documentFileName(name, company, doc.kind as PdfKind)
-  return { blob: await documentPdf(full.content, fileName.replace(/\.pdf$/, '')), fileName }
 }
 
 async function resumeForApplication(job: Job, docs: Docs): Promise<ResumeFile | null> {
@@ -271,7 +262,7 @@ export function MatchesTab() {
     try {
       await api(`/jobs/${job.id}/applied`, { method: 'POST' })
       setData((d) => d && { ...d, jobs: d.jobs.map((j) => (j.id === job.id ? { ...j, appliedAt: Date.now() } : j)) })
-      setMessage(`Moved ${job.title} at ${job.company} to Applied.`)
+      setMessage(`Added ${job.title} at ${job.company} to your Job dashboard.`)
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err) {
       setNotice({ jobId: job.id, text: err instanceof ApiError ? err.message : 'Couldn’t save that. Try again.' })
@@ -352,7 +343,7 @@ export function MatchesTab() {
       {status.lastRun && <p className="muted">{lastRunSentence(status.lastRun)}</p>}
       {message && (
         <p className="success" role="status">
-          {message} <a href="#applied">See Applied</a>
+          {message} <a href="#dashboard">See Job dashboard</a>
         </p>
       )}
       {!latest.length && <p>No new jobs from your latest search. Earlier matches are below.</p>}

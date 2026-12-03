@@ -22,7 +22,7 @@ The helper (`helper/jobpot.mjs`) connects this computer to the user's Jobpot acc
    - Whether the AI may use their work authorization and sponsorship answers (from Profile > Self-identification) to rank lower the jobs they can't take. Gender, race, veteran, and disability answers never go to the AI. The user can change this later in Profile.
    - Search time (default 9:00 AM). The run starts 10 minutes earlier.
    - Max run time (default 10 min), max AI requests (or none), max jobs per day (default 20).
-   - Job sites: `linkedin`, `indeed`, `company-pages`, `wellfound`, `builtin` (see `jobpot-job-sites`).
+   - Job sites: `linkedin`, `indeed`, `company-pages`, `wellfound`, `builtin`, `ycombinator` (see `jobpot-job-sites`). Y Combinator is opt-in; do not add it to an existing account's selections automatically.
 3. Save with `node helper/jobpot.mjs settings --time 09:00 --max-minutes 10 --max-requests none --max-jobs 20 --sites linkedin,builtin --consent yes|no`. This also installs the Mac schedule. Remind the user the Mac must be on and awake at run time.
 4. Offer to search now with `node helper/jobpot.mjs run` (add `--minutes N` for a shorter run). It runs Copilot unattended and uploads results to the Matches tab. Report the summary line it prints.
 
@@ -41,7 +41,7 @@ The helper starts this with a prompt that lists the limits and the allowed `jobp
 - **Tailored resume or cover letter:** follow `jobpot-resume-cover-letter`.
 - **Cold message drafts:** follow `jobpot-cold-messages`.
 - **Apply:** follow `jobpot-apply-autofill`.
-- **Application status from Gmail (Tab 2):** follow `jobpot-gmail-status`.
+- **Application status from Gmail (Tab 2, Job dashboard):** follow `jobpot-gmail-status`.
 - **Mismatch analysis and project ideas (Tab 3):** follow `jobpot-insights`.
 - **Profile updates (Tab 4):** follow `jobpot-profile`.
 

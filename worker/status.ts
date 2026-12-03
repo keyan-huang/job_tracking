@@ -2,16 +2,44 @@ import { Hono } from 'hono'
 import { readJson, requireUser, type AppEnv } from './session'
 import { ValidationError } from './validate'
 
-export const STATUSES = ['applied', 'in_review', 'assessment', 'interview', 'offer', 'rejected'] as const
-type Status = (typeof STATUSES)[number]
-// Statuses only move forward through this order; "rejected" can follow any of them.
-const RANK: Record<Status, number> = { applied: 0, in_review: 1, assessment: 2, interview: 3, offer: 4, rejected: 5 }
+export const STATUSES = ['applied', 'in_review', 'screen', 'assessment', 'interview', 'offer', 'rejected', 'withdrawn'] as const
+export type Status = (typeof STATUSES)[number]
+// Statuses only move forward through this order. Emails can mark "rejected" after any status, but never change
+// a rejected or withdrawn application.
+export const RANK: Record<Status, number> = {
+  applied: 0, in_review: 1, screen: 2, assessment: 3, interview: 4, offer: 5, rejected: 6, withdrawn: 7,
+}
+const ENDED = new Set<Status>(['rejected', 'withdrawn'])
 const NO_REPLY_MS = 30 * 24 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
 
-function readStatus(value: unknown): Status {
+export function readStatus(value: unknown): Status {
   const status = STATUSES.find((s) => s === value)
   if (!status) throw new ValidationError(`Status must be one of: ${STATUSES.join(', ')}.`)
   return status
+}
+
+// A day the user picked (YYYY-MM-DD), stored as noon UTC so it shows as the same day in every US time zone.
+export function readDay(value: unknown, label: string): number {
+  const text = typeof value === 'string' ? value.trim() : ''
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text)
+  const at = match ? Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12) : NaN
+  if (!match || Number.isNaN(at) || new Date(at).getUTCDate() !== Number(match[3])) {
+    throw new ValidationError(`Enter the ${label} as a date like 2026-11-30.`)
+  }
+  if (at > Date.now() + DAY_MS) throw new ValidationError(`The ${label} can't be in the future.`)
+  if (at < Date.UTC(2000, 0, 1)) throw new ValidationError(`The ${label} looks too early. Check the year.`)
+  return at
+}
+
+// The furthest stage an application reached, from its confirmed history and current status.
+function furthestStage(statuses: Array<string | null>): Status {
+  let best: Status = 'applied'
+  for (const value of statuses) {
+    const status = STATUSES.find((s) => s === value)
+    if (status && !ENDED.has(status) && RANK[status] > RANK[best]) best = status
+  }
+  return best
 }
 
 export const statusRoutes = new Hono<AppEnv>()
@@ -23,22 +51,32 @@ type AppliedRow = {
   location: string
   url: string
   source: string
+  origin: string
   score: number
   applied_at: number
+  applied_date_unknown: number
   status: Status
   status_at: number | null
   needs_review: number
+  salary: string
+  label: string
+  starred: number
+  reached: string | null
   last_status: Status | null
   last_quote: string | null
   last_subject: string | null
   last_email_date: number | null
   last_source: string | null
+  last_at: number | null
 }
 
 statusRoutes.get('/applied', requireUser, async (c) => {
   const rows = await c.env.DB.prepare(
-    `SELECT j.id, j.title, j.company, j.location, j.url, j.source, j.score, j.applied_at, j.status, j.status_at, j.needs_review,
-       e.status AS last_status, e.quote AS last_quote, e.subject AS last_subject, e.email_date AS last_email_date, e.source AS last_source
+    `SELECT j.id, j.title, j.company, j.location, j.url, j.source, j.origin, j.score, j.applied_at, j.applied_date_unknown,
+       j.status, j.status_at, j.needs_review, j.salary, j.label, j.starred,
+       (SELECT group_concat(status) FROM job_events WHERE job_id = j.id AND confidence = 'high') AS reached,
+       e.status AS last_status, e.quote AS last_quote, e.subject AS last_subject, e.email_date AS last_email_date,
+       e.source AS last_source, e.created_at AS last_at
      FROM jobs j
      LEFT JOIN job_events e ON e.id = (SELECT id FROM job_events WHERE job_id = j.id ORDER BY created_at DESC LIMIT 1)
      WHERE j.user_id = ? AND j.applied_at IS NOT NULL
@@ -55,15 +93,22 @@ statusRoutes.get('/applied', requireUser, async (c) => {
         title: r.title,
         company: r.company,
         location: r.location,
-        url: r.url,
+        url: /^https?:\/\//i.test(r.url) ? r.url : '',
         source: r.source,
-        score: r.score,
+        origin: r.origin,
+        score: r.origin === 'search' ? r.score : null,
         appliedAt: r.applied_at,
+        appliedDateUnknown: r.applied_date_unknown === 1,
         status: r.status,
         displayStatus: quiet ? 'no_reply' : r.status,
         statusAt: r.status_at,
+        furthest: furthestStage([r.status, ...(r.reached ?? '').split(',')]),
         needsReview: r.needs_review === 1,
         suggestedStatus: r.needs_review === 1 ? r.last_status : null,
+        salary: r.salary,
+        label: r.label,
+        starred: r.starred === 1,
+        updatedAt: Math.max(r.applied_at, r.status_at ?? 0, r.last_at ?? 0),
         lastUpdate: r.last_source
           ? { source: r.last_source, quote: r.last_quote ?? '', subject: r.last_subject ?? '', emailDate: r.last_email_date }
           : null,
@@ -75,19 +120,20 @@ statusRoutes.get('/applied', requireUser, async (c) => {
 statusRoutes.put('/jobs/:id/status', requireUser, async (c) => {
   const body = await readJson(c)
   const status = readStatus(body.status)
+  // Optional day the change happened, for catching up on older updates.
+  const at = body.at === undefined || body.at === null || body.at === '' ? Date.now() : readDay(body.at, 'status date')
   const userId = c.get('userId')
   const jobId = c.req.param('id')
-  const now = Date.now()
   const result = await c.env.DB.prepare(
     'UPDATE jobs SET status = ?, status_at = ?, needs_review = 0 WHERE id = ? AND user_id = ? AND applied_at IS NOT NULL',
   )
-    .bind(status, now, jobId, userId)
+    .bind(status, at, jobId, userId)
     .run()
   if (!result.meta.changes) return c.json({ error: 'Applied job not found.' }, 404)
   await c.env.DB.prepare(
     `INSERT INTO job_events (id, user_id, job_id, status, source, created_at) VALUES (?, ?, ?, ?, 'manual', ?)`,
   )
-    .bind(crypto.randomUUID(), userId, jobId, status, now)
+    .bind(crypto.randomUUID(), userId, jobId, status, at)
     .run()
   return c.json({ ok: true })
 })
@@ -126,7 +172,7 @@ helperStatusRoutes.post('/statuses', async (c) => {
     if (!before) continue
     const status = readStatus(u.status)
     const confident = u.confidence !== 'low'
-    const forward = status === 'rejected' ? before !== 'rejected' : RANK[status] > RANK[before] && before !== 'rejected'
+    const forward = status === 'rejected' ? !ENDED.has(before) : RANK[status] > RANK[before] && !ENDED.has(before)
     if (!forward) continue
     const emailDate = typeof u.emailDate === 'number' ? u.emailDate : null
     const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
