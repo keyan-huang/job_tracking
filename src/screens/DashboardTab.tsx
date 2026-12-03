@@ -103,8 +103,6 @@ export function DashboardTab() {
   const openJob = jobs.find((j) => j.id === openId) ?? null
   const toReview = jobs.filter((j) => j.needsReview).length
 
-  // Gmail sits at the top until it's connected, then moves below the table.
-  const gmailConnected = gmail !== null && gmail !== 'offline' && gmail.connected
   const gmailCard = (
     <GmailCard
       status={gmail}
@@ -119,7 +117,7 @@ export function DashboardTab() {
 
   return (
     <div className="dashboard">
-      {!gmailConnected && gmailCard}
+      {gmailCard}
       <div className="dashboard-bar">
         <p className="muted">
           {applicationCount} {applicationCount === 1 ? 'application' : 'applications'} · {savedCount} saved
@@ -253,7 +251,6 @@ export function DashboardTab() {
         </>
       )}
 
-      {gmailConnected && gmailCard}
 
       <JobDetails
         job={openJob}
