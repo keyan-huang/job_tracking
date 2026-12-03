@@ -155,7 +155,7 @@ _None right now._
 
 ## 9. Tracking dashboard + Jobpot integration plan
 
-_Agreed December 2, 2026. Steps 1–6 are built and checked locally, including the private data-transfer rehearsal; their code is on the tracking repository's main branch. The live integration and final legacy-data import have not happened._
+_Agreed December 2, 2026. Launched December 3, 2026: steps 1–6 and 8 are done and live; step 7 was skipped for now. The old tracker stays online and untouched until the user approves retiring it._
 
 **Goal:** combine the dashboard with Jobpot, preserving the existing tracking records under one chosen, existing Jobpot account. The complete integrated app will live in [job_tracking](https://github.com/keyan-huang/job_tracking), not the original Jobpot repository. Keep Jobpot's existing application foundation: one website, one login, and its existing Cloudflare D1 database as the permanent data home. The old shared dashboard password is not reused as an account password.
 
@@ -200,8 +200,8 @@ _Agreed December 2, 2026. Steps 1–6 are built and checked locally, including t
 4. **Prepare the storage.** _(Done with step 3.)_ Extend Jobpot's existing shared database structure for all accounts, supporting the missing tracking details and manual/imported applications. Reuse job records and status history, enforce account ownership, and preserve compatibility with the original Jobpot version. Update privacy disclosures and account deletion for new stored data; Gmail credentials remain local.
 5. **Rehearse the transfer.** Import the legacy dataset into the confirmed recipient account only, using a complete database export, not the tracker's limited CSV export. Preserve descriptions, links, statuses, dates, notes, contacts, stars/labels, and history. Keep missing details unknown, review duplicates without silently overwriting records, and record exactly what each import adds or changes.
 6. **Connect Apply and updates.** _(Done; see the step 6 record.)_ Clicking Apply alone does not count as submitting. After the user confirms **Yes, submitted**, update the same job record with its application date/status/history so it appears in the dashboard automatically; **No** leaves it unsubmitted. Gmail and manual updates change that same application. Preserve the job description and the actual submitted resume version when known.
-7. **Connect Insights.** Analyze imported and new applications together. Separate pre-interview outcomes, post-interview outcomes, and applications still waiting. Use stage history and available submission evidence; distinguish employer-confirmed feedback, possible explanations, and unknowns. Silence is not proof of rejection.
-8. **Verify, then launch with approval.** Check record counts/details, duplicate handling, Apply, status updates, account isolation, and a rehearsed rollback. Before the final transfer, take fresh backups and briefly pause edits in the old tracker so late changes are not missed. Keep the old tracker/database protected and intact during the trial; retire them only after acceptance and explicit approval, retaining a recovery backup.
+7. **Connect Insights.** _(Skipped for now at the user's request, Dec 3, 2026. Insights keeps working as before: rejected and no-reply applications, including imported ones; Saved jobs are left out. The What you sent records from step 6 are ready for it later.)_ Analyze imported and new applications together. Separate pre-interview outcomes, post-interview outcomes, and applications still waiting. Use stage history and available submission evidence; distinguish employer-confirmed feedback, possible explanations, and unknowns. Silence is not proof of rejection.
+8. **Verify, then launch with approval.** _(Done; see the launch record.)_ Check record counts/details, duplicate handling, Apply, status updates, account isolation, and a rehearsed rollback. Before the final transfer, take fresh backups and briefly pause edits in the old tracker so late changes are not missed. Keep the old tracker/database protected and intact during the trial; retire them only after acceptance and explicit approval, retaining a recovery backup.
 
 ### Private transfer rehearsal completion record
 
@@ -251,6 +251,19 @@ _Agreed December 2, 2026. Steps 1–6 are built and checked locally, including t
 - **Privacy:** the policy lists the new copies; they're deleted with the job or account (`USER_TABLES`). No AI is used to make the record.
 - **Checked:** typecheck, lint, build, helper tests (including a new test that a description read during a search is saved), and the import tests; on the 5175 practice version with made-up accounts: uploaded and tailored resumes, description from the search and from the posting, later edits, "not what I sent", move back to Matches, Saved → Applied, another account can't read or change records, and account deletion removes them. The Apply window itself wasn't opened in this check (it needs the real browser helper); its parts were tested separately.
 - **Left for later:** Insights using these records (step 7); the live launch (step 8).
+
+### Launch record (December 3, 2026)
+
+- **Fresh private backups** of both live databases were exported read-only and verified (integrity, relationships, row counts against live). The confirmed recipient was re-checked against them.
+- **Rehearsed on today's data first:** the upgrade and import were run on a private copy, and every existing row stayed the same. Then both the new code and the original live code (Nov 18) were run against that copy. Both worked; the original code only shows the imported saved jobs in Matches, which undoing the import fixes.
+- **Live database upgraded** with migrations 0007–0009 (additive only). Existing jobs and accounts were unchanged.
+- **Imported all 68 legacy tracker records** into the confirmed account (58 applications and 10 saved jobs, with 71 status-history entries and 3 contacts) after confirming the tracker hadn't changed since the backup. Every imported row on the live database was checked against the verified rehearsal, original dates were kept, and other data and accounts were unchanged. The 12 flagged items were imported as-is for the user to tidy in the dashboard.
+- **Published** the integrated website to the same address (new Worker version `75692b57`; previous `36c38cc5`). Secrets were unchanged.
+- **Helper cutover:** the helper service, the 8:50 AM daily schedule, and the agent's `jobpot` command now run from the tracking checkout. Connection and daily settings were unchanged. The original Jobpot folder is kept as a fallback; don't delete it yet.
+- **Live checks:** Matches, Job dashboard, Insights, Profile, job details, and the helper connection (including Gmail) work. The old tracker's website and data are byte-for-byte unchanged.
+- **Private recovery files** (backups, the exact import and its undo, the previous launch settings) are in the private `launch-…` folder under Integration Backups, outside GitHub.
+- **To go back:** roll the Worker back to `36c38cc5`, run the private undo file for the import if the imported records should disappear, and restore the previous helper launch settings from the private copies. A Worker rollback alone doesn't change the database.
+- **Still open:** retiring the old tracker (needs approval), step 7 Insights, and asking GitHub Support to clear cached views of the old seed records.
 
 ### Going back
 
