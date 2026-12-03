@@ -41,6 +41,7 @@ export type ResumeFile = { name: string; type: string; base64: string }
 
 export const openApplication = (url: string, resume: ResumeFile | null) => call('/apply', { url, resume })
 export const saveTypedAnswers = () => call<{ saved: number }>('/answers', {})
+export const readPosting = (url: string) => call<{ description: string }>('/posting', { url })
 export const writeDocument = (documentId: string) => call(`/documents/${documentId}/generate`, {})
 export const forgetComputer = () => call('/forget', {})
 

@@ -19,6 +19,7 @@ import {
   HelperOffline,
   helperOnline,
   openApplication,
+  readPosting,
   saveTypedAnswers,
   writeDocument,
   type ResumeFile,
@@ -50,17 +51,29 @@ function indexDocs(list: DocSummary[]): Docs {
   return docs
 }
 
-async function resumeForApplication(job: Job, docs: Docs): Promise<ResumeFile | null> {
+// Which resume Jobpot attaches, so "Yes, I applied" can record what was sent.
+type ResumeChoice = { source: 'tailored'; documentId: string } | { source: 'uploaded' }
+type Attached = { file: ResumeFile; choice: ResumeChoice; label: string }
+
+async function resumeForApplication(job: Job, docs: Docs): Promise<Attached | null> {
   const tailored = docs[job.id]?.resume
   if (tailored?.status === 'ready') {
     const { blob, fileName } = await documentBlob(tailored, job.company)
-    return { name: fileName, type: 'application/pdf', base64: await blobToBase64(blob) }
+    return {
+      file: { name: fileName, type: 'application/pdf', base64: await blobToBase64(blob) },
+      choice: { source: 'tailored', documentId: tailored.id },
+      label: 'your tailored resume for this job',
+    }
   }
   const response = await fetch('/api/resume/file', { credentials: 'same-origin' })
   if (!response.ok) return null
   const blob = await response.blob()
   const name = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'resume.pdf'
-  return { name, type: blob.type, base64: await blobToBase64(blob) }
+  return {
+    file: { name, type: blob.type, base64: await blobToBase64(blob) },
+    choice: { source: 'uploaded' },
+    label: `your uploaded resume (${name})`,
+  }
 }
 
 type Notice = { jobId: string; text: string } | null
@@ -158,7 +171,7 @@ function JobItem({ job, docs, notice, busy, onApply, onWrite, onDownload }: JobI
   )
 }
 
-function AppliedDialog({ job, onAnswer }: { job: Job | null; onAnswer: (applied: boolean) => void }) {
+function AppliedDialog({ job, attached, onAnswer }: { job: Job | null; attached: Attached | null; onAnswer: (applied: boolean) => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current
@@ -181,6 +194,12 @@ function AppliedDialog({ job, onAnswer }: { job: Job | null; onAnswer: (applied:
             Finish the application for <strong>{job.title}</strong> at {job.company} in the Jobpot browser window. Did
             you submit it?
           </p>
+          {attached && (
+            <p className="fine-print">
+              Jobpot attached {attached.label}. If you say yes, Jobpot keeps a copy of it and of the job description with
+              this application, so you can see later exactly what you sent.
+            </p>
+          )}
           <p className="muted fine-print">Answers you typed there are saved either way, so Jobpot can fill them in next time.</p>
           <div className="actions">
             <button type="button" className="button button-primary" onClick={() => onAnswer(true)}>
@@ -205,6 +224,7 @@ export function MatchesTab() {
   const [notice, setNotice] = useState<Notice>(null)
   const [opening, setOpening] = useState<string | null>(null)
   const [applying, setApplying] = useState<Job | null>(null)
+  const [attached, setAttached] = useState<Attached | null>(null)
   const [message, setMessage] = useState('')
 
   useEffect(() => {
@@ -239,7 +259,8 @@ export function MatchesTab() {
       setOpening(job.id)
       try {
         const resume = await resumeForApplication(job, docs)
-        await openApplication(job.applyUrl || job.url, resume)
+        await openApplication(job.applyUrl || job.url, resume?.file ?? null)
+        setAttached(resume)
         setApplying(job)
       } catch (err) {
         setNotice({ jobId: job.id, text: err instanceof HelperOffline ? HELPER_OFFLINE : (err as Error).message })
@@ -260,12 +281,20 @@ export function MatchesTab() {
       return
     }
     try {
-      await api(`/jobs/${job.id}/applied`, { method: 'POST' })
+      await api(`/jobs/${job.id}/applied`, { json: { resume: attached?.choice ?? null } })
       setData((d) => d && { ...d, jobs: d.jobs.map((j) => (j.id === job.id ? { ...j, appliedAt: Date.now() } : j)) })
       setMessage(`Added ${job.title} at ${job.company} to your Job dashboard.`)
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err) {
       setNotice({ jobId: job.id, text: err instanceof ApiError ? err.message : 'Couldn’t save that. Try again.' })
+      return
+    }
+    // No description saved during the search: read the posting once in the background, so the record keeps a copy.
+    const link = job.url || job.applyUrl
+    if (!job.hasDescription && link) {
+      readPosting(link)
+        .then(({ description }) => api(`/jobs/${job.id}/posting-description`, { json: { description } }))
+        .catch(() => {})
     }
   }
 
@@ -380,7 +409,7 @@ export function MatchesTab() {
           </ul>
         </details>
       )}
-      <AppliedDialog job={applying} onAnswer={answerApplied} />
+      <AppliedDialog job={applying} attached={attached} onAnswer={answerApplied} />
     </div>
   )
 }

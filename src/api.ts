@@ -89,6 +89,7 @@ export type Job = {
   reason: string
   foundAt: number
   appliedAt: number | null
+  hasDescription: boolean
   tier: Tier
 }
 
@@ -169,6 +170,18 @@ export type JobDetails = {
   starred: boolean
   contacts: JobContact[]
   history: Array<{ status: AppStatus; source: UpdateSource | 'added'; at: number; subject: string; quote: string; unsure: boolean; dateUnknown: boolean }>
+  submission: Submission | null
+}
+
+// What was sent with an application, saved when the user confirmed they applied.
+export type Submission = {
+  submittedAt: number
+  resumeSource: 'tailored' | 'uploaded' | 'unknown'
+  resumeName: string
+  resumeText: string
+  resumeVersionAt: number | null
+  description: string
+  descriptionSource: 'job' | 'posting' | ''
 }
 
 export const getJobDetails = (id: string) => api<JobDetails>(`/jobs/${id}/details`)

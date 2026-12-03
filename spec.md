@@ -20,7 +20,7 @@ A public website for job seekers, connected to an AI coding agent (GitHub Copilo
 - Each job has:
   - **Apply** (one click): the agent opens the apply page in a separate Jobpot browser profile (the user signs in to job sites there once and stays signed in), autofills my saved info, and moves focus top-to-bottom through any missing fields. Whatever I fill in gets saved for next time.
     - Meanwhile the website grays out and asks **"Applied?"** with Yes / No, and the user must choose one.
-    - **Yes:** the job is recorded as applied (shows in the Job dashboard, Tab 2) and the user returns to Tab 1.
+    - **Yes:** the job is recorded as applied (shows in the Job dashboard, Tab 2) and the user returns to Tab 1. Jobpot keeps a copy of the resume it attached and of the job description, shown as **What you sent** in the job's details.
     - **No:** the user returns to the same job.
   - **Generate tailored resume** (PDF): the LLM writes a resume for that job.
   - **Generate cover letter** (PDF): next to the resume button.
@@ -155,7 +155,7 @@ _None right now._
 
 ## 9. Tracking dashboard + Jobpot integration plan
 
-_Agreed December 2, 2026. Steps 1–5 have been checked locally, including the private data-transfer rehearsal. The combined code is on the tracking repository's main branch; the new Saved/import changes remain local. The live integration and final legacy-data import have not happened._
+_Agreed December 2, 2026. Steps 1–6 are built and checked locally, including the private data-transfer rehearsal; their code is on the tracking repository's main branch. The live integration and final legacy-data import have not happened._
 
 **Goal:** combine the dashboard with Jobpot, preserving the existing tracking records under one chosen, existing Jobpot account. The complete integrated app will live in [job_tracking](https://github.com/keyan-huang/job_tracking), not the original Jobpot repository. Keep Jobpot's existing application foundation: one website, one login, and its existing Cloudflare D1 database as the permanent data home. The old shared dashboard password is not reused as an account password.
 
@@ -199,7 +199,7 @@ _Agreed December 2, 2026. Steps 1–5 have been checked locally, including the p
 3. **Bring the dashboard into Jobpot.** Replace **Applied** with **Job dashboard**: `Matches | Job dashboard | Insights | Profile`. Include the application table, search/filters, quick status editing, and a details panel with descriptions, notes, contacts, documents, stars/labels, and history. Support manual entry and imports for applications made elsewhere; no second website or login.
 4. **Prepare the storage.** _(Done with step 3.)_ Extend Jobpot's existing shared database structure for all accounts, supporting the missing tracking details and manual/imported applications. Reuse job records and status history, enforce account ownership, and preserve compatibility with the original Jobpot version. Update privacy disclosures and account deletion for new stored data; Gmail credentials remain local.
 5. **Rehearse the transfer.** Import the legacy dataset into the confirmed recipient account only, using a complete database export, not the tracker's limited CSV export. Preserve descriptions, links, statuses, dates, notes, contacts, stars/labels, and history. Keep missing details unknown, review duplicates without silently overwriting records, and record exactly what each import adds or changes.
-6. **Connect Apply and updates.** Clicking Apply alone does not count as submitting. After the user confirms **Yes, submitted**, update the same job record with its application date/status/history so it appears in the dashboard automatically; **No** leaves it unsubmitted. Gmail and manual updates change that same application. Preserve the job description and the actual submitted resume version when known.
+6. **Connect Apply and updates.** _(Done; see the step 6 record.)_ Clicking Apply alone does not count as submitting. After the user confirms **Yes, submitted**, update the same job record with its application date/status/history so it appears in the dashboard automatically; **No** leaves it unsubmitted. Gmail and manual updates change that same application. Preserve the job description and the actual submitted resume version when known.
 7. **Connect Insights.** Analyze imported and new applications together. Separate pre-interview outcomes, post-interview outcomes, and applications still waiting. Use stage history and available submission evidence; distinguish employer-confirmed feedback, possible explanations, and unknowns. Silence is not proof of rejection.
 8. **Verify, then launch with approval.** Check record counts/details, duplicate handling, Apply, status updates, account isolation, and a rehearsed rollback. Before the final transfer, take fresh backups and briefly pause edits in the old tracker so late changes are not missed. Keep the old tracker/database protected and intact during the trial; retire them only after acceptance and explicit approval, retaining a recovery backup.
 
@@ -240,6 +240,17 @@ _Agreed December 2, 2026. Steps 1–5 have been checked locally, including the p
 - **Checked:** typecheck, lint, build, helper tests; adding, editing, contacts, dated status changes, import preview (repeats, bad dates, saved jobs), delete, and move back to Matches through the screen; another account can't read or change these records; Matches, Insights, and the 5173 copy still work; phone layout.
 - **Rollback note for step 8:** the original Jobpot code still works on the updated database (the new columns have defaults), with two cosmetic gaps to check in the rollback rehearsal: Recruiter screen and Withdrawn have no label in the old Applied tab, and the hidden "added" run could show as the last search until the next real search.
 - **Left for later steps:** the final live legacy-data import; saving the submitted resume version and description automatically at Apply (step 6); stage-based Insights (step 7); the live launch (step 8).
+
+### Step 6 completion record
+
+- **Descriptions are kept with search results:** when the daily search reads a posting (`jobpot scan` feeds or `jobpot describe`), `jobpot result add` saves that text with the job (up to 20,000 characters). Older helpers that don't send it still work.
+- **"Yes, I applied" records what was sent** (`job_submissions`, migration 0009, for every account): which resume Jobpot attached (the tailored resume or the uploaded one) with a text copy, and the job description at that moment. The server copies the resume itself; the browser only says which one was attached. Later edits, rewritten tailored resumes, or a replaced upload don't change the record.
+- **If no description was saved,** the website asks the helper to read the posting once in a separate signed-out window right after "Yes", and fills only empty descriptions; it never overwrites one.
+- **Honest gaps:** Jobpot only knows what it attached. In the job's details (**What you sent**) the user can say "That's not what I sent", which removes the resume copy. Saved jobs marked Applied by hand, and applications added or imported, record the resume as not known. "Move back to Matches" removes the record.
+- Gmail and manual status updates already change the same job record (steps 3 and 5); nothing new was needed there.
+- **Privacy:** the policy lists the new copies; they're deleted with the job or account (`USER_TABLES`). No AI is used to make the record.
+- **Checked:** typecheck, lint, build, helper tests (including a new test that a description read during a search is saved), and the import tests; on the 5175 practice version with made-up accounts: uploaded and tailored resumes, description from the search and from the posting, later edits, "not what I sent", move back to Matches, Saved → Applied, another account can't read or change records, and account deletion removes them. The Apply window itself wasn't opened in this check (it needs the real browser helper); its parts were tested separately.
+- **Left for later:** Insights using these records (step 7); the live launch (step 8).
 
 ### Going back
 

@@ -3,6 +3,7 @@ import { createMiddleware } from 'hono/factory'
 import { newSessionToken, sha256Hex } from './auth'
 import { applyRoutes, helperApplyRoutes } from './apply'
 import { dashboardRoutes } from './dashboard'
+import { MAX_DESCRIPTION, submissionRoutes } from './submissions'
 import { helperInsightsRoutes, insightsRoutes } from './insights'
 import { aiWorkAuthorization, helperUsageRoutes, parseSelfId, privacyRoutes, usageStatement } from './privacy'
 import { readJson, requireUser, type AppEnv } from './session'
@@ -13,8 +14,8 @@ const PAIRING_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const PAIRING_MINUTES = 10
 const MAX_DEVICES = 5
 const MAX_JOBS_PER_RUN = 100
-// D1 allows 100 bound parameters per statement; each job row uses 14.
-const JOB_ROWS_PER_INSERT = 7
+// D1 allows 100 bound parameters per statement; each job row uses 15.
+const JOB_ROWS_PER_INSERT = 6
 export const SITES = ['linkedin', 'indeed', 'company-pages', 'wellfound', 'builtin', 'ycombinator'] as const
 const RUN_STATUSES = ['completed', 'time-limit', 'request-limit', 'failed'] as const
 const JOB_WORK_TYPES = ['remote', 'hybrid', 'onsite', 'unknown'] as const
@@ -103,6 +104,7 @@ helperRoutes.use('/helper/apply/*', requireHelper)
 helperRoutes.route('/helper/apply', helperApplyRoutes)
 helperRoutes.route('/', statusRoutes)
 helperRoutes.route('/', dashboardRoutes)
+helperRoutes.route('/', submissionRoutes)
 helperRoutes.use('/helper/gmail/*', requireHelper)
 helperRoutes.route('/helper/gmail', helperStatusRoutes)
 helperRoutes.route('/', insightsRoutes)
@@ -193,7 +195,8 @@ helperRoutes.get('/jobs', requireUser, async (c) => {
   const userId = c.get('userId')
   const [jobs, settings] = await Promise.all([
     c.env.DB.prepare(
-      `SELECT id, run_id, url, title, company, location, work_type, source, apply_url, posted_at, score, reason, found_at, applied_at
+      `SELECT id, run_id, url, title, company, location, work_type, source, apply_url, posted_at, score, reason, found_at, applied_at,
+         description != '' AS has_description
        FROM jobs WHERE user_id = ? AND origin = 'search' ORDER BY score DESC, found_at DESC LIMIT 300`,
     )
       .bind(userId)
@@ -212,6 +215,7 @@ helperRoutes.get('/jobs', requireUser, async (c) => {
         reason: string
         found_at: number
         applied_at: number | null
+        has_description: number
       }>(),
     readSettings(c, userId),
   ])
@@ -234,6 +238,7 @@ helperRoutes.get('/jobs', requireUser, async (c) => {
       reason: j.reason,
       foundAt: j.found_at,
       appliedAt: j.applied_at,
+      hasDescription: j.has_description === 1,
       tier: j.score >= closest ? 'closest' : j.score >= reach ? 'reach' : 'far',
     })),
   })
@@ -393,6 +398,8 @@ helperRoutes.post('/helper/runs', requireHelper, async (c) => {
       str(j.postedAt, label('postedAt'), 40, false),
       int(j.score, label('score'), 0, 100),
       str(j.reason, label('reason'), 300),
+      // Optional: the posting's description, read during the search. Older helpers don't send it.
+      typeof j.description === 'string' ? j.description.replace(/\s+/g, ' ').trim().slice(0, MAX_DESCRIPTION) : '',
     ])
   }
 
@@ -407,7 +414,7 @@ helperRoutes.post('/helper/runs', requireHelper, async (c) => {
     statements.push(
       c.env.DB.prepare(
         `INSERT OR IGNORE INTO jobs (id, url, title, company, location, work_type, source, apply_url, posted_at, score, reason,
-           user_id, run_id, found_at) VALUES ${chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}`,
+           description, user_id, run_id, found_at) VALUES ${chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}`,
       ).bind(...chunk.flatMap((row) => [...row, userId, runId, now])),
     )
   }

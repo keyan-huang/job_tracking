@@ -241,6 +241,17 @@ export function JobDetails({ job, docs, onClose, onChanged, onRemoved }: Props) 
                 </ol>
               </section>
 
+              {details.appliedAt !== null && details.status !== 'saved' && (
+                <SentSection
+                  details={details}
+                  busy={busy === 'sent'}
+                  onResumeUnknown={() =>
+                    save('sent', () => api(`/jobs/${job.id}/submission`, { method: 'PATCH', json: { resumeUnknown: true } }), 'Marked as not known.')
+                  }
+                />
+              )}
+              {note('sent')}
+
               <section className="sheet-section" aria-labelledby="notes-heading">
                 <h3 id="notes-heading">Notes</h3>
                 <TextSave
@@ -592,5 +603,82 @@ function InfoForm({ details, busy, onSave }: { details: Details; busy: boolean; 
         </button>
       </div>
     </form>
+  )
+}
+
+const RESUME_TEXT: Record<string, (name: string) => string> = {
+  tailored: () => 'The tailored resume Jobpot wrote for this job',
+  uploaded: (name) => `Your uploaded resume${name ? `: ${name}` : ''}`,
+  unknown: () => 'Not known which resume you sent',
+}
+
+// What the employer received, saved when the user confirmed they applied. Later edits don't change it.
+function SentSection({ details, busy, onResumeUnknown }: { details: Details; busy: boolean; onResumeUnknown: () => void }) {
+  const sent = details.submission
+  return (
+    <section className="sheet-section" aria-labelledby="sent-heading">
+      <h3 id="sent-heading">What you sent</h3>
+      {!sent ? (
+        <p className="muted">
+          Not recorded. Jobpot keeps a copy of the resume and job description only for applications you send with its
+          Apply button.
+        </p>
+      ) : (
+        <>
+          <p className="muted fine-print">Saved when you applied on {formatDay(sent.submittedAt)}. Later edits don’t change it.</p>
+          <div className="sent-item">
+            <p>
+              <strong>{RESUME_TEXT[sent.resumeSource]?.(sent.resumeName) ?? 'Resume'}</strong>
+              {sent.resumeVersionAt && <span className="muted"> · version from {formatDay(sent.resumeVersionAt)}</span>}
+            </p>
+            {sent.resumeSource !== 'unknown' && (
+              <>
+                {sent.resumeText && (
+                  <details className="sent-text">
+                    <summary>Show the resume text</summary>
+                    <p>{sent.resumeText}</p>
+                  </details>
+                )}
+                <p className="fine-print muted">
+                  This is the file Jobpot attached. Uploaded a different one in the form?{' '}
+                  <button
+                    type="button"
+                    className="link fine-print"
+                    disabled={busy}
+                    onClick={() => {
+                      if (window.confirm('Mark the resume for this application as not known? Its saved copy is removed, so Insights won’t rely on it.')) onResumeUnknown()
+                    }}
+                  >
+                    That’s not what I sent
+                  </button>
+                </p>
+              </>
+            )}
+          </div>
+          <div className="sent-item">
+            {sent.description ? (
+              <>
+                <p>
+                  <strong>Job description</strong>
+                  <span className="muted">
+                    {' '}
+                    · {sent.descriptionSource === 'posting' ? 'read from the posting right after you applied' : 'as it was when you applied'}
+                  </span>
+                </p>
+                <details className="sent-text">
+                  <summary>Show the job description</summary>
+                  <p>{sent.description}</p>
+                </details>
+              </>
+            ) : (
+              <p className="muted">
+                No copy of the job description was saved. If you paste it under Job description below, Insights can still
+                use it.
+              </p>
+            )}
+          </div>
+        </>
+      )}
+    </section>
   )
 }

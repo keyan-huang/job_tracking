@@ -1,4 +1,4 @@
-const UPDATED = 'December 2, 2026'
+const UPDATED = 'December 3, 2026'
 const ISSUES_URL = 'https://github.com/keyan-huang/job_tracking/issues'
 
 export function PrivacyPage() {
@@ -28,7 +28,12 @@ export function PrivacyPage() {
           <li>Your resume file and its text, portfolio and LinkedIn links, target job titles, locations, and profile summary.</li>
           <li>Self-identification answers, if you choose to fill them in.</li>
           <li>Answers you typed into application forms, so Jobpot can fill them in next time. Passwords, Social Security numbers, and bank or card details are never saved.</li>
-          <li>Jobs found for you, which ones you applied to, and their status history.</li>
+          <li>Jobs found for you (with each posting's description when Jobpot could read it), which ones you applied to, and their status history.</li>
+          <li>
+            For each application you send with Jobpot's Apply button: a copy of the resume Jobpot attached (its text and
+            file name) and of the job description at that moment, so you can see later exactly what you sent. You can mark
+            the resume as not known, which removes its copy. It's deleted with the job or your account.
+          </li>
           <li>
             What you add on the Job dashboard: saved jobs and applications you add yourself or import, notes, contacts
             (names and how to reach them), last-contact dates, salary, labels, stars, and job descriptions you save.
@@ -48,7 +53,7 @@ export function PrivacyPage() {
         <h2>The AI</h2>
         <p>
           Jobpot uses your own GitHub Copilot account, running on your computer. Jobpot has no AI service of its own. What
-          Copilot sees: your resume, profile, and job descriptions (including ones you saved on the Job dashboard); and the text of an email when the rules can’t tell
+          Copilot sees: your resume, profile, and job descriptions (including ones you saved on the Job dashboard or that were saved when you applied); and the text of an email when the rules can’t tell
           what it says. Your work authorization and sponsorship answers are shared only if you turn that on in Profile.
           Your gender, race, veteran, and disability answers, your saved form answers, and your Job dashboard notes and contacts are never sent to the AI. GitHub
           handles what Copilot receives under its own privacy statement.

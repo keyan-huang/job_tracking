@@ -192,7 +192,7 @@ test('a test helper only closes its own browser windows, never the real helper\'
   const log = path.join(outside, 'browser-args.jsonl')
   const result = await f.run([], { command: 'forget', env: { JOBPOT_TEST_BROWSER: log } })
   assert.equal(result.exitCode, 0, result.stderr)
-  const real = ['jobpot', 'jobpot-apply', 'jobpot-docs', 'jobpot-gmail', 'jobpot-insights']
+  const real = ['jobpot', 'jobpot-apply', 'jobpot-docs', 'jobpot-gmail', 'jobpot-insights', 'jobpot-posting']
   const sessions = (await readFile(log, 'utf8')).trim().split('\n')
     .map(line => JSON.parse(line).find(arg => arg.startsWith('-s='))?.slice(3))
   assert.equal(sessions.length, real.length)
@@ -200,6 +200,26 @@ test('a test helper only closes its own browser windows, never the real helper\'
     assert.equal(real.includes(session), false, `closed the real "${session}" window`)
     assert.ok(real.some(name => session.startsWith(`${name}-`)))
   }
+})
+
+test('a description read during a search is saved with the job', { timeout: 10000 }, async t => {
+  const f = await fixture(t, null)
+  const runDir = path.join(f.home, 'run-check')
+  await mkdir(runDir)
+  await writeFile(path.join(runDir, 'run.json'), JSON.stringify({ startedAt: Date.now(), deadline: Date.now() + 60000, maxJobs: 5, sites: [] }))
+  await writeFile(path.join(runDir, 'profile.json'), JSON.stringify({ seenUrls: [] }))
+  await writeFile(path.join(runDir, 'results.json'), '[]')
+  const description = `A placeholder posting. ${'Design and ship product flows. '.repeat(20)}`
+  const env = { JOBPOT_RUN_DIR: runDir, JOBPOT_TEST_YC_RESULTS: JSON.stringify(description) }
+  const read = await f.run(['https://example.com/jobs/101'], { command: 'describe', env })
+  assert.equal(read.exitCode, 0, read.stderr)
+  assert.match(read.stdout, /A placeholder posting/)
+  const job = { title: 'Product Designer', company: 'Example Co', source: 'company-pages', url: 'https://example.com/jobs/101', score: 80, reason: 'Close match.' }
+  const saved = await f.run(['add', JSON.stringify(job)], { command: 'result', env })
+  assert.equal(saved.exitCode, 0, saved.stderr)
+  const [result] = JSON.parse(await readFile(path.join(runDir, 'results.json'), 'utf8'))
+  assert.equal(result.description, description.replace(/\s+/g, ' ').trim())
+  assert.equal(existsSync(f.invocation), false)
 })
 
 function ycDocument(cards, { component = 'jobs/public/pages/JobsV2Page', text = '3 results', searched = true, title = 'YC jobs' } = {}) {

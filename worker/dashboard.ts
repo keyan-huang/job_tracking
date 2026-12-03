@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono'
 import { readJson, requireUser, type AppEnv } from './session'
 import { readDay, readStatus, STATUSES, type Status } from './status'
+import { readSubmission } from './submissions'
 import { ValidationError } from './validate'
 
 // Job dashboard: details, notes, contacts, and applications added by hand or imported from a file.
@@ -152,7 +153,7 @@ dashboardRoutes.get('/jobs/:id/details', requireUser, async (c) => {
     .bind(jobId, userId)
     .first<DetailRow>()
   if (!job) return c.json({ error: 'Job not found.' }, 404)
-  const [contacts, events] = await Promise.all([
+  const [contacts, events, submission] = await Promise.all([
     c.env.DB.prepare('SELECT id, name, value, purpose, created_at FROM job_contacts WHERE job_id = ? AND user_id = ? ORDER BY created_at')
       .bind(jobId, userId)
       .all<{ id: string; name: string; value: string; purpose: string; created_at: number }>(),
@@ -163,6 +164,7 @@ dashboardRoutes.get('/jobs/:id/details', requireUser, async (c) => {
     )
       .bind(jobId, userId)
       .all<{ status: Status; source: string; email_date: number | null; subject: string; quote: string; confidence: string; created_at: number }>(),
+    readSubmission(c.env.DB, userId, jobId),
   ])
   return c.json({
     id: job.id,
@@ -184,6 +186,7 @@ dashboardRoutes.get('/jobs/:id/details', requireUser, async (c) => {
     salary: job.salary,
     label: job.label,
     starred: job.starred === 1,
+    submission,
     contacts: contacts.results.map((r) => ({ id: r.id, name: r.name, value: r.value, purpose: r.purpose, createdAt: r.created_at })),
     history: events.results.map((e) => ({
       status: e.status,
@@ -260,6 +263,7 @@ dashboardRoutes.delete('/jobs/:id', requireUser, async (c) => {
     c.env.DB.prepare('DELETE FROM job_contacts WHERE job_id = ? AND user_id = ?').bind(jobId, userId),
     c.env.DB.prepare('DELETE FROM job_events WHERE job_id = ? AND user_id = ?').bind(jobId, userId),
     c.env.DB.prepare('DELETE FROM documents WHERE job_id = ? AND user_id = ?').bind(jobId, userId),
+    c.env.DB.prepare('DELETE FROM job_submissions WHERE job_id = ? AND user_id = ?').bind(jobId, userId),
     c.env.DB.prepare('DELETE FROM jobs WHERE id = ? AND user_id = ?').bind(jobId, userId),
   ])
   return c.json({ ok: true })

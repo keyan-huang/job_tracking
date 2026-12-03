@@ -18,6 +18,7 @@ Apply is automated by the helper, not by an AI run, so it is instant and free. T
    - fills questions the user answered before when the question text matches;
    - outlines empty fields, focuses the first required one, and shows a "Next empty field" button.
 4. Answers the user types are collected and saved to their profile (Profile > Saved answers) when they answer the website's "Applied?" prompt.
+5. When the user answers **Yes, I applied**, the website records what was sent (`job_submissions`): a copy of the resume Jobpot attached (tailored resume or uploaded resume) and the job description at that moment. If the job has no saved description, the helper reads the posting once in a separate signed-out window (`/posting`) and the website saves it. Jobpot only knows what it attached; the user can mark the resume as not known in the job's details.
 
 To change matching or add sites, edit `helper/autofill.js` and `APPLY_HOSTS` in `helper/jobpot.mjs`.
 

@@ -43,6 +43,8 @@ const APPLY_HOSTS = [
 const SITES = ['linkedin', 'indeed', 'company-pages', 'wellfound', 'builtin', 'ycombinator']
 const WORK_TYPES = ['remote', 'hybrid', 'onsite', 'unknown']
 const KEEP_RUN_DAYS = 14
+// Job descriptions kept with search results, so they survive after the posting comes down.
+const MAX_DESCRIPTION = 20_000
 const LAST_RUN = path.join(HOME_DIR, 'last-run.json')
 const RUN_LOCK = path.join(HOME_DIR, 'run.lock')
 const USER_COPILOT_HOME = process.env.COPILOT_HOME ?? path.join(os.homedir(), '.copilot')
@@ -300,6 +302,7 @@ function cleanJob(raw) {
     postedAt: text(raw.postedAt, 'postedAt', 40, false),
     score: raw.score,
     reason: text(raw.reason, 'reason', 300),
+    description: text(raw.description, 'description', MAX_DESCRIPTION, false),
   }
 }
 
@@ -316,6 +319,11 @@ function result([action, json]) {
     fail('The job is not valid JSON. Wrap it in single quotes.')
   }
   const job = cleanJob(raw)
+  if (!job.description) {
+    const cache = readCache()
+    const read = [raw.url, job.url, job.applyUrl].map((u) => cache[u]?.description).find(Boolean)
+    if (read) job.description = String(read).replace(/\s+/g, ' ').trim().slice(0, MAX_DESCRIPTION)
+  }
   if (jobs.some((j) => j.url === job.url)) return console.log('Skipped: already saved in this run.')
   if (seenUrls().has(job.url)) return console.log('Skipped: this job was already shown to the user before.')
   if (jobs.length >= 100) fail('100 jobs saved already. Stop and finish.')
@@ -347,9 +355,8 @@ async function feed([system, company], flags) {
   return scan([`${system}:${company}`], flags)
 }
 
-function playwright(args) {
+function playwright(args, session = process.env.JOBPOT_SESSION ?? browserSession('jobpot')) {
   const cwd = process.env.JOBPOT_RUN_DIR ?? os.tmpdir()
-  const session = process.env.JOBPOT_SESSION ?? browserSession('jobpot')
   return spawnSync('playwright-cli', [`-s=${session}`, ...args], { encoding: 'utf8', cwd, timeout: 60_000 })
 }
 
@@ -376,17 +383,17 @@ async function withBrowserLock(work) {
   }
 }
 
-function openPage(url) {
-  let out = playwright(['goto', url])
+function openPage(url, session) {
+  let out = playwright(['goto', url], session)
   if (/is not open/.test(out.stdout + out.stderr)) {
     const browser = readConfig()?.browser
-    out = playwright(['open', ...(browser ? ['--browser', browser] : []), url])
+    out = playwright(['open', ...(browser ? ['--browser', browser] : []), url], session)
   }
   if (out.status !== 0) fail(`Couldn't open ${url}.`)
 }
 
-function pageValue(fn) {
-  const out = playwright(['--raw', 'eval', fn])
+function pageValue(fn, session) {
+  const out = playwright(['--raw', 'eval', fn], session)
   if (out.status !== 0) fail('Reading the page failed.')
   let value = JSON.parse(out.stdout.trim() || 'null')
   if (typeof value === 'string') {
@@ -564,23 +571,44 @@ const DESCRIPTION_SELECTORS = [
   '.show-more-less-html__markup', '.description__text', '[id^=job-post-body]', '#jobDescriptionText', 'main', 'body',
 ]
 
+// Reads a posting's description in a signed-out browser. Callers hold the browser lock.
+async function readPosting(url, session) {
+  openPage(url, session)
+  await sleep(2500)
+  if (/^https?:\/\/(?:www\.)?workatastartup\.com\/jobs\/\d+(?:[/?#]|$)/i.test(url)) {
+    const result = pageValue(`(${readYCombinatorDescription.toString()})`, session)
+    if (result?.error) fail(result.error)
+    if (typeof result?.description !== 'string') fail('The public Y Combinator job description could not be read.')
+    return result.description
+  }
+  const text = pageValue(`() => { for (const s of ${JSON.stringify(DESCRIPTION_SELECTORS)}) {
+    const el = document.querySelector(s); if (el && el.innerText.trim().length > 200) return el.innerText } return document.body.innerText }`, session)
+  return String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_DESCRIPTION)
+}
+
 async function describe([url]) {
   if (!url || !/^https?:\/\//.test(url)) fail('Use: jobpot describe <job url>')
   const cached = process.env.JOBPOT_RUN_DIR ? readCache()[url] : null
   if (cached?.description) return console.log(cached.description.slice(0, 6000))
-  const text = await withBrowserLock(async () => {
-    openPage(url)
-    await sleep(2500)
-    if (/^https?:\/\/(?:www\.)?workatastartup\.com\/jobs\/\d+(?:[/?#]|$)/i.test(url)) {
-      const result = pageValue(`(${readYCombinatorDescription.toString()})`)
-      if (result?.error) fail(result.error)
-      if (typeof result?.description !== 'string') fail('The public Y Combinator job description could not be read.')
-      return result.description
-    }
-    return pageValue(`() => { for (const s of ${JSON.stringify(DESCRIPTION_SELECTORS)}) {
-    const el = document.querySelector(s); if (el && el.innerText.trim().length > 200) return el.innerText } return document.body.innerText }`)
-  })
-  console.log(String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 6000) || 'No description found on this page.')
+  const text = await withBrowserLock(() => readPosting(url))
+  // Kept for this run, so `jobpot result add` can save the description with the job.
+  if (process.env.JOBPOT_RUN_DIR && text) {
+    const cache = readCache()
+    cache[url] = { ...cache[url], url, description: text }
+    writePrivate(runFile('cache.json'), cache)
+  }
+  console.log(text.slice(0, 6000) || 'No description found on this page.')
+}
+
+// After the user applied: read the posting once in a separate signed-out window, then close it.
+async function postingDescription(url) {
+  if (!/^https?:\/\//i.test(url ?? '')) fail('This job has no web link to read.')
+  const session = browserSession('jobpot-posting')
+  try {
+    return await withBrowserLock(() => readPosting(url, session))
+  } finally {
+    playwright(['close'], session)
+  }
 }
 
 function browse([command, ...args]) {
@@ -1381,6 +1409,7 @@ function serve() {
         return send(200, { ok: true })
       }
       if (route === '/answers') return send(200, { ok: true, saved: await flushAnswers() })
+      if (route === '/posting') return send(200, { ok: true, description: await postingDescription(body.url) })
       if (route === '/gmail/connect') return send(200, { ok: true, email: await connectGmail(apiFor(requireConfig())) })
       if (route === '/gmail/check') return send(200, { ok: true, ...(await runGmailCheck(requireConfig())) })
       if (route === '/gmail/disconnect') {
@@ -1467,7 +1496,7 @@ function installService() {
 // run files, settings, and the daily schedule. Call stopService() afterwards to stop the helper itself.
 async function forgetComputer() {
   await disconnectGmail().catch(() => {})
-  for (const session of ['jobpot', 'jobpot-apply', 'jobpot-docs', 'jobpot-gmail', 'jobpot-insights'].map(browserSession)) {
+  for (const session of ['jobpot', 'jobpot-apply', 'jobpot-docs', 'jobpot-gmail', 'jobpot-insights', 'jobpot-posting'].map(browserSession)) {
     spawnSync('playwright-cli', [`-s=${session}`, 'close'], { stdio: 'ignore', timeout: 20_000 })
   }
   fs.rmSync(HOME_DIR, { recursive: true, force: true })

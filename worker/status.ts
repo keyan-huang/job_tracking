@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { readJson, requireUser, type AppEnv } from './session'
+import { recordSubmission } from './submissions'
 import { ValidationError } from './validate'
 
 export const STATUSES = ['saved', 'applied', 'in_review', 'screen', 'assessment', 'interview', 'offer', 'rejected', 'withdrawn'] as const
@@ -142,6 +143,8 @@ statusRoutes.put('/jobs/:id/status', requireUser, async (c) => {
     c.env.DB.prepare("INSERT INTO job_events (id, user_id, job_id, status, source, created_at) VALUES (?, ?, ?, ?, 'manual', ?)")
       .bind(crypto.randomUUID(), userId, jobId, status, at),
   ])
+  // A saved job that becomes an application: keep the description it had; which resume was sent isn't known.
+  if (before.applied_at === null && appliedAt !== null) await recordSubmission(c.env.DB, userId, jobId, appliedAt, null)
   return c.json({ ok: true })
 })
 

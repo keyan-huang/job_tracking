@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { parseSelfId, usageStatement } from './privacy'
 import { readJson, requireUser, type AppEnv } from './session'
+import { readResumeChoice, recordSubmission } from './submissions'
 import { ValidationError } from './validate'
 
 export const DOC_KINDS = ['resume', 'cover_letter', 'outreach'] as const
@@ -49,6 +50,9 @@ export const applyRoutes = new Hono<AppEnv>()
 // ---------- Website (cookie) routes ----------
 
 applyRoutes.post('/jobs/:id/applied', requireUser, async (c) => {
+  // Optional body: which resume Jobpot attached in the application window.
+  const body = await c.req.json().catch(() => ({}))
+  const resume = readResumeChoice((body as Record<string, unknown>)?.resume)
   const now = Date.now()
   const result = await c.env.DB.prepare(
     `UPDATE jobs SET applied_at = CASE WHEN applied_date_unknown = 1 THEN ? ELSE COALESCE(applied_at, ?) END,
@@ -60,15 +64,21 @@ applyRoutes.post('/jobs/:id/applied', requireUser, async (c) => {
   if (!result.meta.changes) {
     const exists = await c.env.DB.prepare('SELECT 1 FROM jobs WHERE id = ? AND user_id = ?').bind(c.req.param('id'), c.get('userId')).first()
     if (!exists) return c.json({ error: 'Job not found.' }, 404)
+    return c.json({ ok: true })
   }
+  await recordSubmission(c.env.DB, c.get('userId'), c.req.param('id'), now, resume)
   return c.json({ ok: true })
 })
 
 applyRoutes.delete('/jobs/:id/applied', requireUser, async (c) => {
   // Applications added by hand or imported never came from Matches, so they can't move there.
-  await c.env.DB.prepare("UPDATE jobs SET applied_at = NULL, status = 'applied', status_at = NULL, needs_review = 0 WHERE id = ? AND user_id = ? AND origin = 'search'")
+  const moved = await c.env.DB.prepare("UPDATE jobs SET applied_at = NULL, status = 'applied', status_at = NULL, needs_review = 0 WHERE id = ? AND user_id = ? AND origin = 'search'")
     .bind(c.req.param('id'), c.get('userId'))
     .run()
+  // Not applied after all, so there's no record of what was sent.
+  if (moved.meta.changes) {
+    await c.env.DB.prepare('DELETE FROM job_submissions WHERE job_id = ? AND user_id = ?').bind(c.req.param('id'), c.get('userId')).run()
+  }
   return c.json({ ok: true })
 })
 
