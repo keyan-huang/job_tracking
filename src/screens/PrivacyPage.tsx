@@ -30,9 +30,10 @@ export function PrivacyPage() {
           <li>Answers you typed into application forms, so Jobpot can fill them in next time. Passwords, Social Security numbers, and bank or card details are never saved.</li>
           <li>Jobs found for you, which ones you applied to, and their status history.</li>
           <li>
-            What you add on the Job dashboard: applications you add yourself or import from a spreadsheet, notes, contacts
-            (names and how to reach them), salary, labels, stars, and job descriptions you save.
+            What you add on the Job dashboard: saved jobs and applications you add yourself or import, notes, contacts
+            (names and how to reach them), last-contact dates, salary, labels, stars, and job descriptions you save.
           </li>
+          <li>For a full tracker import, the original source record and its import reference are kept for recovery and to prevent repeat imports. This source copy is not sent to the AI and is deleted with the job or your account.</li>
           <li>For each status update from Gmail: the email’s date, subject, and one short quote. Never the full email.</li>
           <li>Tailored resumes, cover letters, message drafts, insights, search settings, and how many AI requests were used each day.</li>
         </ul>

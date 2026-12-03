@@ -71,7 +71,7 @@ export function DashboardTab() {
       if (sort === 'company') return a.company.localeCompare(b.company)
       if (sort === 'updated') return b.updatedAt - a.updatedAt
       // Applications with an unknown date go last, since the date shown for them is just when they were added.
-      return Number(a.appliedDateUnknown) - Number(b.appliedDateUnknown) || b.appliedAt - a.appliedAt
+      return Number(a.appliedAt === null || a.appliedDateUnknown) - Number(b.appliedAt === null || b.appliedDateUnknown) || (b.appliedAt ?? 0) - (a.appliedAt ?? 0)
     })
   }, [jobs, filter, query, sort])
 
@@ -98,6 +98,8 @@ export function DashboardTab() {
 
   const counts = PIPELINE.map((s) => [s, jobs.filter((j) => j.displayStatus === s).length] as const)
   const starred = jobs.filter((j) => j.starred).length
+  const savedCount = jobs.filter((j) => j.status === 'saved').length
+  const applicationCount = jobs.length - savedCount
   const openJob = jobs.find((j) => j.id === openId) ?? null
   const toReview = jobs.filter((j) => j.needsReview).length
 
@@ -120,7 +122,7 @@ export function DashboardTab() {
       {!gmailConnected && gmailCard}
       <div className="dashboard-bar">
         <p className="muted">
-          {jobs.length} {jobs.length === 1 ? 'application' : 'applications'}
+          {applicationCount} {applicationCount === 1 ? 'application' : 'applications'} · {savedCount} saved
           {toReview > 0 && (
             <>
               {' '}
@@ -130,7 +132,7 @@ export function DashboardTab() {
         </p>
         <div className="actions">
           <button type="button" className="button button-primary button-small" onClick={() => setAdding('add')}>
-            Add an application
+            Add a job
           </button>
           <button type="button" className="button button-quiet button-small" onClick={() => setAdding('import')}>
             Import a file
@@ -146,17 +148,17 @@ export function DashboardTab() {
 
       {!jobs.length ? (
         <div className="empty">
-          <p className="empty-title">No applications yet</p>
+          <p className="empty-title">No saved jobs or applications yet</p>
           <p className="muted">
             When you apply from Matches and confirm you submitted, the job shows up here. Applied somewhere else? Add it
-            or import a spreadsheet, so everything is in one place.
+            or import a spreadsheet. You can also save a job for later without marking it applied.
           </p>
         </div>
       ) : (
         <>
           <div className="dashboard-controls">
             <label className="search-field">
-              <span className="visually-hidden">Search applications</span>
+              <span className="visually-hidden">Search jobs and applications</span>
               <input
                 type="search"
                 value={query}
@@ -194,7 +196,7 @@ export function DashboardTab() {
           </div>
 
           {shown.length === 0 ? (
-            <p className="muted">No applications match. Clear the search or pick another filter.</p>
+            <p className="muted">No jobs match. Clear the search or pick another filter.</p>
           ) : (
             <div className="table-scroll">
               <table className="apps">
@@ -203,7 +205,7 @@ export function DashboardTab() {
                     <th scope="col">
                       <span className="visually-hidden">Starred</span>
                     </th>
-                    <th scope="col">Application</th>
+                    <th scope="col">Job</th>
                     <th scope="col">How far it got</th>
                     <th scope="col">Status</th>
                     <th scope="col">Applied</th>
@@ -216,7 +218,7 @@ export function DashboardTab() {
                       <td className="apps-main">
                         <button type="button" className="apps-open" onClick={() => setOpenId(job.id)}>
                           <span className="apps-company">{job.company}</span>
-                          <span className="apps-title">{job.title || 'Untitled role'}</span>
+                          <span className="apps-title">{job.title.trim() || 'Untitled role'}</span>
                         </button>
                         <span className="apps-meta">
                           {[job.location, job.label, job.salary].filter(Boolean).join(' · ')}
@@ -241,7 +243,7 @@ export function DashboardTab() {
                         </label>
                         {job.displayStatus === 'no_reply' && <span className="apps-quiet fine-print">No reply in 30+ days</span>}
                       </td>
-                      <td className="apps-date">{job.appliedDateUnknown ? <span className="muted">Unknown</span> : formatDay(job.appliedAt)}</td>
+                      <td className="apps-date">{job.appliedAt === null ? <span className="muted">Not applied</span> : job.appliedDateUnknown ? <span className="muted">Unknown</span> : formatDay(job.appliedAt)}</td>
                     </tr>
                   ))}
                 </tbody>

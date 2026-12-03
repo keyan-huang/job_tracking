@@ -4,7 +4,7 @@ A website for job seekers that works with an AI agent (GitHub Copilot first) to 
 
 The complete integrated app now lives in [job_tracking](https://github.com/keyan-huang/job_tracking): Matches, Job dashboard, Insights, Profile, the API, local helper, and agent skills. It uses Jobpot's React/Vite/Worker foundation, not the old standalone tracker's build or shared password. Both original main histories are retained by the integration merge.
 
-The repository move is prepared on `integration/jobpot` for review. Publishing this branch does not import applications, move a Cloudflare database, or publish a website.
+The repository move is on `main`. Publishing code does not import applications, move a Cloudflare database, or publish a website.
 
 ## Run it locally
 
@@ -39,7 +39,26 @@ To restart that review site from this checkout:
 JOBPOT_STATE_DIR=.wrangler/preview/state VITE_HELPER_PORT=47823 npm run dev -- --host 127.0.0.1 --port 5175 --strictPort
 ```
 
-The review database contains a made-up account (`riley@example.com` / `preview-only-password`) and three made-up applications. Do not run `preview:seed` against this alternate port: that command targets the standard localhost:5174 preview.
+The review database contains a made-up account (`riley@example.com` / `preview-only-password`), applications, and Saved examples. Do not run `preview:seed` against this alternate port: that command targets the standard localhost:5174 preview.
+
+### Private tracker-transfer rehearsal
+
+Saved jobs have their own status/filter and are not counted as submitted applications or sent to Gmail sorting or Insights. An existing application date/history is retained if a saved source record already has one. Last-contact dates are preserved; unknown application dates do not become "No reply" automatically.
+
+The full-transfer tool needs the `sqlite3` command and verified, checkpointed SQLite backups, not CSV or raw SQL exports. It only creates private local copies; it cannot connect to a live D1 database. All inputs and outputs must be outside Git repositories, and the output folder must be new.
+
+```sh
+node scripts/import-tracker.mjs \
+  --tracker "/path/to/private-backups/tracker.sqlite" \
+  --jobpot "/path/to/private-backups/jobpot.sqlite" \
+  --recipient-file "/path/to/private-backups/recipient.json" \
+  --output "/path/to/private-backups/new-rehearsal" \
+  --apply
+```
+
+The private receipt supplies the previously confirmed destination as `account.id`. Without `--apply`, the tool only prepares the plan. With it, it imports into a new `combined.sqlite`, verifies every imported field and all existing rows (including resume bytes and other accounts), and checks reversal in another local copy. Repeating an unchanged import adds nothing. Exact URL collisions, changed imports, unsupported fields, or email events stop the transfer; similar roles within the source are retained separately and flagged for review.
+
+The output includes the combined database, original source records, a private report, and private SQLite import/reversal SQL. It contains account data and credentials: keep it private and do not serve it as a public preview. The SQL files are for the local rehearsal, not direct production D1 execution. Before a live transfer, take fresh backups, review warnings/duplicates, pause edits in the old tracker, and separately approve the final D1 import and deployment. The original databases and real helper remain unchanged by a rehearsal.
 
 ## Connect your computer (daily search)
 
@@ -86,13 +105,14 @@ Users then click **Connect Gmail** on the Job dashboard, or run `node helper/job
 | `npm run build` | Typecheck and build the site |
 | `npm run lint` | Check code style |
 | `node --test helper/jobpot.test.mjs` | Check helper budgets and upload isolation using a fake Copilot CLI; no AI calls |
+| `node --test scripts/import-tracker.test.mjs` | Check transfer fidelity, repeat imports, collisions, and unsupported records using made-up SQLite data |
 | `npm run deploy` | Build and publish to Cloudflare (needs `npx wrangler login`) |
 | `npm run db:migrate:remote` | Apply database migrations to the live Cloudflare database |
 | `npm run cf-typegen` | Regenerate Cloudflare types after editing `wrangler.jsonc` |
 
 ## Publishing and retiring the original repository
 
-The integration branch replaces the standalone tracker's automatic production workflow with checks only. Pushes and pull requests run lint, build, and the isolated helper tests; they do not deploy, migrate databases, or use Cloudflare credentials. Publishing the review branch leaves remote `main` and its existing workflow unchanged. Merging into `main` and deploying production each require separate approval.
+The published `main` workflow runs checks only. Pushes and pull requests run lint, build, the isolated helper tests, and made-up-data transfer tests; they do not deploy, migrate live databases, or use Cloudflare credentials. Publishing and production deployment require approval.
 
 Keep the existing Jobpot Worker and D1 database for the first release. Before running any remote migration or deploy command, confirm the Cloudflare account, Worker, database, and credentials; the old tracker's database and shared-password setup are not the integrated app's destination.
 

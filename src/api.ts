@@ -113,9 +113,9 @@ export const getDocuments = () => api<{ documents: DocSummary[] }>('/documents')
 export const getDocument = (id: string) => api<DocSummary & { content: string }>(`/documents/${id}`)
 export const getAnswers = () => api<{ answers: SavedAnswer[] }>('/answers')
 
-export type AppStatus = 'applied' | 'in_review' | 'screen' | 'assessment' | 'interview' | 'offer' | 'rejected' | 'withdrawn'
+export type AppStatus = 'saved' | 'applied' | 'in_review' | 'screen' | 'assessment' | 'interview' | 'offer' | 'rejected' | 'withdrawn'
 export type JobOrigin = 'search' | 'manual' | 'import'
-export type UpdateSource = 'gmail' | 'manual' | 'import'
+export type UpdateSource = 'gmail' | 'manual' | 'import' | 'legacy_import'
 
 export type AppliedJob = {
   id: string
@@ -126,8 +126,9 @@ export type AppliedJob = {
   source: string
   origin: JobOrigin
   score: number | null
-  appliedAt: number
+  appliedAt: number | null
   appliedDateUnknown: boolean
+  lastContactAt: number | null
   status: AppStatus
   displayStatus: AppStatus | 'no_reply'
   statusAt: number | null
@@ -159,6 +160,7 @@ export type JobDetails = {
   reason: string
   appliedAt: number | null
   appliedDateUnknown: boolean
+  lastContactAt: number | null
   status: AppStatus
   description: string
   notes: string

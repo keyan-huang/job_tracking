@@ -24,6 +24,7 @@ Only look at emails received since the oldest applied job's date. Search for:
 - Emails mentioning an applied company's name together with words like application, interview, candidacy, or position.
 
 Read only emails that match an applied job. Ignore everything else in the inbox.
+Saved jobs are excluded, even when an imported saved record retains an older application date. Never change Saved from an email.
 
 ## Match email to job
 

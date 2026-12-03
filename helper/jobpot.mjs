@@ -8,6 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkGmail, connectGmail, createDraft, disconnectGmail, gmailStatus } from './gmail.mjs'
+import { canonicalUrl } from './url.mjs'
 import { matchesYCombinatorQuery, readYCombinatorDescription, readYCombinatorJobs } from './ycombinator.mjs'
 
 const SCRIPT = fs.realpathSync(fileURLToPath(import.meta.url))
@@ -274,14 +275,6 @@ async function profile() {
   const runDir = process.env.JOBPOT_RUN_DIR
   if (runDir) return console.log(fs.readFileSync(path.join(runDir, 'profile.json'), 'utf8'))
   console.log(JSON.stringify(await api(requireConfig(), 'GET', '/helper/profile'), null, 2))
-}
-
-// LinkedIn links the same job with and without a title slug; keep one form so "already seen" checks work.
-function canonicalUrl(url) {
-  const linkedin = url.match(/^https?:\/\/(?:[\w-]+\.)?linkedin\.com\/jobs\/view\/(?:[^/?#]*-)?(\d+)/i)
-  if (linkedin) return `https://www.linkedin.com/jobs/view/${linkedin[1]}`
-  const yc = url.match(/^https?:\/\/(?:www\.)?workatastartup\.com\/jobs\/(\d+)(?:[/?#]|$)/i)
-  return yc ? `https://www.workatastartup.com/jobs/${yc[1]}` : url.replace(/\/$/, '')
 }
 
 function cleanJob(raw) {

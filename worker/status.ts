@@ -2,12 +2,12 @@ import { Hono } from 'hono'
 import { readJson, requireUser, type AppEnv } from './session'
 import { ValidationError } from './validate'
 
-export const STATUSES = ['applied', 'in_review', 'screen', 'assessment', 'interview', 'offer', 'rejected', 'withdrawn'] as const
+export const STATUSES = ['saved', 'applied', 'in_review', 'screen', 'assessment', 'interview', 'offer', 'rejected', 'withdrawn'] as const
 export type Status = (typeof STATUSES)[number]
 // Statuses only move forward through this order. Emails can mark "rejected" after any status, but never change
 // a rejected or withdrawn application.
 export const RANK: Record<Status, number> = {
-  applied: 0, in_review: 1, screen: 2, assessment: 3, interview: 4, offer: 5, rejected: 6, withdrawn: 7,
+  saved: -1, applied: 0, in_review: 1, screen: 2, assessment: 3, interview: 4, offer: 5, rejected: 6, withdrawn: 7,
 }
 const ENDED = new Set<Status>(['rejected', 'withdrawn'])
 const NO_REPLY_MS = 30 * 24 * 60 * 60 * 1000
@@ -33,8 +33,8 @@ export function readDay(value: unknown, label: string): number {
 }
 
 // The furthest stage an application reached, from its confirmed history and current status.
-function furthestStage(statuses: Array<string | null>): Status {
-  let best: Status = 'applied'
+function furthestStage(statuses: Array<string | null>, wasApplied: boolean): Status {
+  let best: Status = statuses[0] === 'saved' && !wasApplied ? 'saved' : 'applied'
   for (const value of statuses) {
     const status = STATUSES.find((s) => s === value)
     if (status && !ENDED.has(status) && RANK[status] > RANK[best]) best = status
@@ -53,7 +53,9 @@ type AppliedRow = {
   source: string
   origin: string
   score: number
-  applied_at: number
+  applied_at: number | null
+  found_at: number
+  last_contact_at: number | null
   applied_date_unknown: number
   status: Status
   status_at: number | null
@@ -73,21 +75,22 @@ type AppliedRow = {
 statusRoutes.get('/applied', requireUser, async (c) => {
   const rows = await c.env.DB.prepare(
     `SELECT j.id, j.title, j.company, j.location, j.url, j.source, j.origin, j.score, j.applied_at, j.applied_date_unknown,
-       j.status, j.status_at, j.needs_review, j.salary, j.label, j.starred,
+       j.status, j.status_at, j.needs_review, j.salary, j.label, j.starred, j.found_at, j.last_contact_at,
        (SELECT group_concat(status) FROM job_events WHERE job_id = j.id AND confidence = 'high') AS reached,
        e.status AS last_status, e.quote AS last_quote, e.subject AS last_subject, e.email_date AS last_email_date,
        e.source AS last_source, e.created_at AS last_at
      FROM jobs j
      LEFT JOIN job_events e ON e.id = (SELECT id FROM job_events WHERE job_id = j.id ORDER BY created_at DESC LIMIT 1)
-     WHERE j.user_id = ? AND j.applied_at IS NOT NULL
-     ORDER BY j.applied_at DESC`,
+     WHERE j.user_id = ? AND (j.applied_at IS NOT NULL OR j.status = 'saved')
+     ORDER BY COALESCE(j.applied_at, j.found_at) DESC`,
   )
     .bind(c.get('userId'))
     .all<AppliedRow>()
   const now = Date.now()
   return c.json({
     jobs: rows.results.map((r) => {
-      const quiet = (r.status === 'applied' || r.status === 'in_review') && now - (r.status_at ?? r.applied_at) > NO_REPLY_MS
+      const lastContact = Math.max(r.applied_at ?? now, r.status_at ?? 0, r.last_contact_at ?? 0)
+      const quiet = (r.status === 'applied' || r.status === 'in_review') && r.applied_date_unknown === 0 && now - lastContact > NO_REPLY_MS
       return {
         id: r.id,
         title: r.title,
@@ -99,16 +102,17 @@ statusRoutes.get('/applied', requireUser, async (c) => {
         score: r.origin === 'search' ? r.score : null,
         appliedAt: r.applied_at,
         appliedDateUnknown: r.applied_date_unknown === 1,
+        lastContactAt: r.last_contact_at,
         status: r.status,
         displayStatus: quiet ? 'no_reply' : r.status,
         statusAt: r.status_at,
-        furthest: furthestStage([r.status, ...(r.reached ?? '').split(',')]),
+        furthest: furthestStage([r.status, ...(r.reached ?? '').split(',')], r.applied_at !== null),
         needsReview: r.needs_review === 1,
         suggestedStatus: r.needs_review === 1 ? r.last_status : null,
         salary: r.salary,
         label: r.label,
         starred: r.starred === 1,
-        updatedAt: Math.max(r.applied_at, r.status_at ?? 0, r.last_at ?? 0),
+        updatedAt: Math.max(r.applied_at ?? r.found_at, r.status_at ?? 0, r.last_at ?? 0, r.last_contact_at ?? 0),
         lastUpdate: r.last_source
           ? { source: r.last_source, quote: r.last_quote ?? '', subject: r.last_subject ?? '', emailDate: r.last_email_date }
           : null,
@@ -124,17 +128,20 @@ statusRoutes.put('/jobs/:id/status', requireUser, async (c) => {
   const at = body.at === undefined || body.at === null || body.at === '' ? Date.now() : readDay(body.at, 'status date')
   const userId = c.get('userId')
   const jobId = c.req.param('id')
-  const result = await c.env.DB.prepare(
-    'UPDATE jobs SET status = ?, status_at = ?, needs_review = 0 WHERE id = ? AND user_id = ? AND applied_at IS NOT NULL',
+  const before = await c.env.DB.prepare(
+    "SELECT applied_at, applied_date_unknown FROM jobs WHERE id = ? AND user_id = ? AND (applied_at IS NOT NULL OR status = 'saved')",
   )
-    .bind(status, at, jobId, userId)
-    .run()
-  if (!result.meta.changes) return c.json({ error: 'Applied job not found.' }, 404)
-  await c.env.DB.prepare(
-    `INSERT INTO job_events (id, user_id, job_id, status, source, created_at) VALUES (?, ?, ?, ?, 'manual', ?)`,
-  )
-    .bind(crypto.randomUUID(), userId, jobId, status, at)
-    .run()
+    .bind(jobId, userId)
+    .first<{ applied_at: number | null; applied_date_unknown: number }>()
+  if (!before) return c.json({ error: 'Saved job or application not found.' }, 404)
+  const appliedAt = before.applied_at ?? (status === 'saved' ? null : at)
+  const unknown = before.applied_at !== null ? before.applied_date_unknown : Number(status !== 'saved' && status !== 'applied')
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE jobs SET status = ?, status_at = ?, applied_at = ?, applied_date_unknown = ?, needs_review = 0 WHERE id = ? AND user_id = ?')
+      .bind(status, at, appliedAt, unknown, jobId, userId),
+    c.env.DB.prepare("INSERT INTO job_events (id, user_id, job_id, status, source, created_at) VALUES (?, ?, ?, ?, 'manual', ?)")
+      .bind(crypto.randomUUID(), userId, jobId, status, at),
+  ])
   return c.json({ ok: true })
 })
 
@@ -144,7 +151,7 @@ export const helperStatusRoutes = new Hono<AppEnv>()
 
 helperStatusRoutes.get('/applied', async (c) => {
   const rows = await c.env.DB.prepare(
-    'SELECT id, title, company, applied_at, status FROM jobs WHERE user_id = ? AND applied_at IS NOT NULL ORDER BY applied_at',
+    "SELECT id, title, company, applied_at, status FROM jobs WHERE user_id = ? AND applied_at IS NOT NULL AND status <> 'saved' ORDER BY applied_at",
   )
     .bind(c.get('userId'))
     .all<{ id: string; title: string; company: string; applied_at: number; status: Status }>()
@@ -157,7 +164,7 @@ helperStatusRoutes.post('/statuses', async (c) => {
   const body = await readJson(c)
   if (!Array.isArray(body.updates)) throw new ValidationError('Send updates as a list.')
   const userId = c.get('userId')
-  const jobs = await c.env.DB.prepare('SELECT id, status FROM jobs WHERE user_id = ? AND applied_at IS NOT NULL')
+  const jobs = await c.env.DB.prepare("SELECT id, status FROM jobs WHERE user_id = ? AND applied_at IS NOT NULL AND status <> 'saved'")
     .bind(userId)
     .all<{ id: string; status: Status }>()
   const current = new Map(jobs.results.map((j) => [j.id, j.status]))

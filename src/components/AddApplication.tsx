@@ -45,8 +45,8 @@ export function AddApplication({ open, onClose, onAdded }: AddProps) {
   return (
     <dialog ref={ref} className="form-dialog" aria-labelledby="add-title" onClose={onClose} onCancel={onClose}>
       <form onSubmit={submit} className="form-dialog-body">
-        <h2 id="add-title">Add an application</h2>
-        <p className="muted">For jobs you applied to outside Jobpot. It appears in your Job dashboard and counts in Insights.</p>
+        <h2 id="add-title">Add a job</h2>
+        <p className="muted">Save a job for later, or record an application made outside Jobpot. Saved jobs do not count as applications in Insights.</p>
         <div className="info-form">
           <label className="field">
             <span className="fine-print">Company</span>
@@ -58,7 +58,7 @@ export function AddApplication({ open, onClose, onAdded }: AddProps) {
           </label>
           <label className="field">
             <span className="fine-print">Status</span>
-            <select value={form.status} onChange={set('status')}>
+            <select value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value, appliedAt: e.target.value === 'saved' ? '' : f.status === 'saved' ? today : f.appliedAt }))}>
               {EDITABLE.map((s) => (
                 <option key={s} value={s}>
                   {STATUS_LABELS[s]}
@@ -66,11 +66,11 @@ export function AddApplication({ open, onClose, onAdded }: AddProps) {
               ))}
             </select>
           </label>
-          <label className="field">
+          {form.status !== 'saved' && <label className="field">
             <span className="fine-print">Applied on</span>
             <input type="date" value={form.appliedAt} max={today} onChange={set('appliedAt')} />
             <span className="hint">Leave empty if you don’t remember.</span>
-          </label>
+          </label>}
           <label className="field">
             <span className="fine-print">Location</span>
             <input value={form.location} onChange={set('location')} maxLength={200} />
@@ -99,7 +99,7 @@ export function AddApplication({ open, onClose, onAdded }: AddProps) {
         )}
         <div className="actions">
           <button type="submit" className="button button-primary" disabled={busy}>
-            {busy ? 'Adding…' : 'Add application'}
+            {busy ? 'Adding…' : 'Add job'}
           </button>
           <button type="button" className="button button-quiet" onClick={onClose}>
             Cancel

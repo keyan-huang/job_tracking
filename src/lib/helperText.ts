@@ -14,6 +14,7 @@ const SOURCE_LABELS: Record<string, string> = {
   'company-pages': 'Company site',
   manual: 'Added by you',
   import: 'Imported',
+  legacy_tracker: 'Tracker import',
 }
 
 export function sourceLabel(source: string) {

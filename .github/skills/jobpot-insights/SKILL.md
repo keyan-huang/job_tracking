@@ -6,6 +6,7 @@ description: How Jobpot analyzes rejected jobs and jobs with no reply after a mo
 # Insights: mismatch analysis and project ideas
 
 Input: jobs marked **Rejected** or **No reply** (30+ days since applying), each with its title, company, fit score and reason, plus the user's current profile.
+Saved jobs are excluded. A missing application date is not evidence of No reply; recent contact/status activity restarts the waiting period.
 
 ## How it runs
 

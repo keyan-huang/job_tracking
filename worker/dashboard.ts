@@ -84,7 +84,7 @@ async function insertDrafts(c: Context<AppEnv>, userId: string, drafts: Draft[],
   const now = Date.now()
   const rows = drafts.map((d) => {
     const id = crypto.randomUUID()
-    const appliedAt = d.appliedAt ?? now
+    const appliedAt = d.appliedAt ?? (d.status === 'saved' ? null : now)
     // Applications without a link get a private placeholder, since each job needs a unique address.
     const url = d.url || `jobpot:added/${id}`
     return { id, d, appliedAt, url }
@@ -100,13 +100,13 @@ async function insertDrafts(c: Context<AppEnv>, userId: string, drafts: Draft[],
       ).bind(
         ...chunk.flatMap(({ id, d, appliedAt, url }) => [
           id, userId, runId, url, d.title, d.company, d.location, origin, now, appliedAt, d.status,
-          d.status === 'applied' ? null : now, origin, d.appliedAt ? 0 : 1, d.description, d.notes, d.salary, d.label,
+          d.status === 'applied' || d.status === 'saved' ? null : now, origin, d.appliedAt || d.status === 'saved' ? 0 : 1, d.description, d.notes, d.salary, d.label,
         ]),
       ),
     )
   }
   for (const { id, d } of rows) {
-    if (d.status === 'applied') continue
+    if (d.status === 'applied' || d.status === 'saved') continue
     statements.push(
       // 'added' and 'import' mark the status it already had when it came in; the day it happened isn't known.
       c.env.DB.prepare('INSERT INTO job_events (id, user_id, job_id, status, source, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(
@@ -131,6 +131,7 @@ type DetailRow = {
   score: number
   applied_at: number | null
   applied_date_unknown: number
+  last_contact_at: number | null
   status: Status
   description: string
   notes: string
@@ -146,7 +147,7 @@ dashboardRoutes.get('/jobs/:id/details', requireUser, async (c) => {
   const jobId = c.req.param('id')
   const job = await c.env.DB.prepare(
     `SELECT id, title, company, location, url, apply_url, source, origin, reason, score, applied_at, applied_date_unknown, status,
-       description, notes, salary, label, starred FROM jobs WHERE id = ? AND user_id = ?`,
+       description, notes, salary, label, starred, last_contact_at FROM jobs WHERE id = ? AND user_id = ?`,
   )
     .bind(jobId, userId)
     .first<DetailRow>()
@@ -176,6 +177,7 @@ dashboardRoutes.get('/jobs/:id/details', requireUser, async (c) => {
     reason: job.reason,
     appliedAt: job.applied_at,
     appliedDateUnknown: job.applied_date_unknown === 1,
+    lastContactAt: job.last_contact_at,
     status: job.status,
     description: job.description,
     notes: job.notes,
@@ -231,6 +233,9 @@ dashboardRoutes.patch('/jobs/:id', requireUser, async (c) => {
     set('applied_at', readDay(body.appliedAt, 'application date'))
     set('applied_date_unknown', 0)
   }
+  if ('lastContactAt' in body) {
+    set('last_contact_at', body.lastContactAt === '' ? null : readDay(body.lastContactAt, 'last contact date'))
+  }
   if (!sets.length) throw new ValidationError('Nothing to save.')
   try {
     await c.env.DB.prepare(`UPDATE jobs SET ${sets.join(', ')} WHERE id = ? AND user_id = ?`)
@@ -251,6 +256,7 @@ dashboardRoutes.delete('/jobs/:id', requireUser, async (c) => {
   if (!job) return c.json({ error: 'Job not found.' }, 404)
   if (job.origin === 'search') throw new ValidationError('Jobs from your daily search can be moved back to Matches instead.')
   await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM job_imports WHERE job_id = ? AND user_id = ?').bind(jobId, userId),
     c.env.DB.prepare('DELETE FROM job_contacts WHERE job_id = ? AND user_id = ?').bind(jobId, userId),
     c.env.DB.prepare('DELETE FROM job_events WHERE job_id = ? AND user_id = ?').bind(jobId, userId),
     c.env.DB.prepare('DELETE FROM documents WHERE job_id = ? AND user_id = ?').bind(jobId, userId),
@@ -312,6 +318,7 @@ dashboardRoutes.post('/applications', requireUser, async (c) => {
 
 // Words people use for each status in spreadsheets and other trackers.
 const STATUS_WORDS: Array<[Status, RegExp]> = [
+  ['saved', /^(saved|wishlist|interested|bookmarked|to apply|not applied)$/],
   ['applied', /^(applied|submitted|application sent|sent)$/],
   ['in_review', /^(in review|under review|reviewing|in_review|review)$/],
   ['screen', /^(recruiter screen|phone screen|screen|screening|recruiter call|phone call)$/],
@@ -325,9 +332,6 @@ const STATUS_WORDS: Array<[Status, RegExp]> = [
 function importStatus(value: unknown): Status {
   const word = typeof value === 'string' ? value.trim().toLowerCase().replace(/\s+/g, ' ') : ''
   if (!word) return 'applied'
-  if (/^(saved|wishlist|interested|bookmarked|to apply|not applied)$/.test(word)) {
-    throw new ValidationError('Saved jobs you haven’t applied to yet can’t be imported yet; only applications can.')
-  }
   const exact = STATUSES.find((s) => s === word)
   if (exact) return exact
   const match = STATUS_WORDS.find(([, re]) => re.test(word))

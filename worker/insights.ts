@@ -25,7 +25,8 @@ async function eligibleJobs(c: Context<AppEnv>) {
   const rows = await c.env.DB.prepare(
     `SELECT id, title, company, url, apply_url, reason, score, origin, status, applied_at FROM jobs
      WHERE user_id = ? AND applied_at IS NOT NULL
-       AND (status = 'rejected' OR (status IN ('applied', 'in_review') AND COALESCE(status_at, applied_at) < ?))
+       AND (status = 'rejected' OR (status IN ('applied', 'in_review') AND applied_date_unknown = 0
+         AND MAX(applied_at, COALESCE(status_at, applied_at), COALESCE(last_contact_at, applied_at)) < ?))
      ORDER BY applied_at`,
   )
     .bind(c.get('userId'), Date.now() - NO_REPLY_MS)

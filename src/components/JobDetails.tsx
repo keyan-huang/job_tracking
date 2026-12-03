@@ -147,10 +147,10 @@ export function JobDetails({ job, docs, onClose, onChanged, onRemoved }: Props) 
               <p className="sheet-role">
                 {job.url ? (
                   <a href={job.url} target="_blank" rel="noopener noreferrer">
-                    {job.title || 'Untitled role'}
+                    {job.title.trim() || 'Untitled role'}
                   </a>
                 ) : (
-                  job.title || 'Untitled role'
+                  job.title.trim() || 'Untitled role'
                 )}
               </p>
               <p className="job-meta">{[job.location, sourceLabel(job.source)].filter(Boolean).join(' · ')}</p>
@@ -217,7 +217,7 @@ export function JobDetails({ job, docs, onClose, onChanged, onRemoved }: Props) 
                 />
                 {note('status')}
                 <ol className="history">
-                  {details.appliedAt && (
+                  {details.appliedAt && !details.history.some((h) => h.status === 'applied' && h.at === details.appliedAt && !h.unsure) && (
                     <li>
                       <span className="history-status">Applied</span>
                       <span className="muted">
@@ -365,9 +365,9 @@ export function JobDetails({ job, docs, onClose, onChanged, onRemoved }: Props) 
               </section>
 
               <section className="sheet-section" aria-labelledby="info-heading">
-                <h3 id="info-heading">Application details</h3>
+                <h3 id="info-heading">Job details</h3>
                 <InfoForm
-                  key={JSON.stringify([details.title, details.company, details.location, details.salary, details.label, details.url, details.appliedAt])}
+                  key={JSON.stringify([details.title, details.company, details.location, details.salary, details.label, details.url, details.appliedAt, details.lastContactAt])}
                   details={details}
                   busy={busy === 'info'}
                   onSave={(changes) => save('info', () => api(`/jobs/${job.id}`, { method: 'PATCH', json: changes }), 'Details saved.')}
@@ -408,7 +408,7 @@ export function JobDetails({ job, docs, onClose, onChanged, onRemoved }: Props) 
                       }
                     }}
                   >
-                    Delete this application
+                    Delete this job
                   </button>
                 )}
                 {note('remove')}
@@ -525,6 +525,7 @@ function InfoForm({ details, busy, onSave }: { details: Details; busy: boolean; 
     label: details.label,
     url: details.url,
     appliedAt: details.appliedAt && !details.appliedDateUnknown ? dayValue(details.appliedAt) : '',
+    lastContactAt: details.lastContactAt ? dayValue(details.lastContactAt) : '',
   })
   const [today] = useState(() => dayValue(Date.now()))
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }))
@@ -538,13 +539,14 @@ function InfoForm({ details, busy, onSave }: { details: Details; busy: boolean; 
     if (canEditLink && form.url !== details.url) changes.url = form.url
     const originalDay = details.appliedAt && !details.appliedDateUnknown ? dayValue(details.appliedAt) : ''
     if (form.appliedAt && form.appliedAt !== originalDay) changes.appliedAt = form.appliedAt
+    if (form.lastContactAt !== (details.lastContactAt ? dayValue(details.lastContactAt) : '')) changes.lastContactAt = form.lastContactAt
     if (Object.keys(changes).length) onSave(changes)
   }
   return (
     <form className="info-form" onSubmit={submit}>
       <label className="field">
         <span className="fine-print">Job title</span>
-        <input value={form.title} onChange={set('title')} maxLength={200} required />
+        <input value={form.title} onChange={set('title')} maxLength={200} required={details.title !== ''} />
       </label>
       <label className="field">
         <span className="fine-print">Company</span>
@@ -564,8 +566,13 @@ function InfoForm({ details, busy, onSave }: { details: Details; busy: boolean; 
       </label>
       <label className="field">
         <span className="fine-print">Applied on</span>
-        <input type="date" value={form.appliedAt} max={today} onChange={set('appliedAt')} />
+        <input type="date" value={form.appliedAt} max={today} onChange={set('appliedAt')} disabled={details.appliedAt === null} />
+        {details.appliedAt === null && <span className="hint">Change the status to Applied after submitting.</span>}
         {details.appliedDateUnknown && !form.appliedAt && <span className="hint">Not known yet.</span>}
+      </label>
+      <label className="field">
+        <span className="fine-print">Last contact</span>
+        <input type="date" value={form.lastContactAt} max={today} onChange={set('lastContactAt')} />
       </label>
       <label className="field field-wide">
         <span className="fine-print">Job link</span>

@@ -1,6 +1,7 @@
 import type { AppStatus, ContactPurpose } from '../api'
 
 export const STATUS_LABELS: Record<AppStatus | 'no_reply', string> = {
+  saved: 'Saved',
   applied: 'Applied',
   in_review: 'In review',
   screen: 'Recruiter screen',
@@ -13,8 +14,8 @@ export const STATUS_LABELS: Record<AppStatus | 'no_reply', string> = {
 }
 
 // Order a user can pick from, and the filter order on the dashboard.
-export const EDITABLE: AppStatus[] = ['applied', 'in_review', 'screen', 'assessment', 'interview', 'offer', 'rejected', 'withdrawn']
-export const PIPELINE: Array<AppStatus | 'no_reply'> = [...EDITABLE.slice(0, 6), 'no_reply', 'rejected', 'withdrawn']
+export const EDITABLE: AppStatus[] = ['saved', 'applied', 'in_review', 'screen', 'assessment', 'interview', 'offer', 'rejected', 'withdrawn']
+export const PIPELINE: Array<AppStatus | 'no_reply'> = [...EDITABLE.slice(0, 7), 'no_reply', 'rejected', 'withdrawn']
 
 // The stages on the progress track, from first step to last.
 export const STAGES: AppStatus[] = ['applied', 'in_review', 'screen', 'assessment', 'interview', 'offer']
@@ -41,6 +42,7 @@ export const SOURCE_TEXT: Record<string, string> = {
   import: 'imported',
   added: 'added by you',
   apply: 'applied in Jobpot',
+  legacy_import: 'imported from tracker',
 }
 
 export function formatDay(ms: number) {

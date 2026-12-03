@@ -49,8 +49,13 @@ export const applyRoutes = new Hono<AppEnv>()
 // ---------- Website (cookie) routes ----------
 
 applyRoutes.post('/jobs/:id/applied', requireUser, async (c) => {
-  const result = await c.env.DB.prepare('UPDATE jobs SET applied_at = ? WHERE id = ? AND user_id = ? AND applied_at IS NULL')
-    .bind(Date.now(), c.req.param('id'), c.get('userId'))
+  const now = Date.now()
+  const result = await c.env.DB.prepare(
+    `UPDATE jobs SET applied_at = CASE WHEN applied_date_unknown = 1 THEN ? ELSE COALESCE(applied_at, ?) END,
+       applied_date_unknown = 0, status = CASE WHEN status = 'saved' THEN 'applied' ELSE status END
+     WHERE id = ? AND user_id = ? AND (applied_at IS NULL OR status = 'saved')`,
+  )
+    .bind(now, now, c.req.param('id'), c.get('userId'))
     .run()
   if (!result.meta.changes) {
     const exists = await c.env.DB.prepare('SELECT 1 FROM jobs WHERE id = ? AND user_id = ?').bind(c.req.param('id'), c.get('userId')).first()
@@ -61,7 +66,7 @@ applyRoutes.post('/jobs/:id/applied', requireUser, async (c) => {
 
 applyRoutes.delete('/jobs/:id/applied', requireUser, async (c) => {
   // Applications added by hand or imported never came from Matches, so they can't move there.
-  await c.env.DB.prepare("UPDATE jobs SET applied_at = NULL WHERE id = ? AND user_id = ? AND origin = 'search'")
+  await c.env.DB.prepare("UPDATE jobs SET applied_at = NULL, status = 'applied', status_at = NULL, needs_review = 0 WHERE id = ? AND user_id = ? AND origin = 'search'")
     .bind(c.req.param('id'), c.get('userId'))
     .run()
   return c.json({ ok: true })

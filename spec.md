@@ -26,11 +26,12 @@ A public website for job seekers, connected to an AI coding agent (GitHub Copilo
   - **Generate cover letter** (PDF): next to the resume button.
 
 ### Tab 2 — Job dashboard
-- A dashboard of jobs I've applied to (it was called Applied before the tracking dashboard was merged in). Available to every account.
+- A dashboard of saved jobs and applications (it was called Applied before the tracking dashboard was merged in). Available to every account.
 - A table with search, status filters (including Starred), sorting, quick status changes, and a progress track showing how far each application got.
 - Clicking an application opens its details: progress and status history (statuses can be dated, to catch up on older updates), notes, contacts, tailored documents and messages, a saved copy of the job description, and details (title, company, location, link, salary, label, applied date). Search results move back to Matches; applications added by hand or imported can be deleted.
-- **Add an application** and **Import a file** (CSV, with a preview of what will be added, skipped, or might be a repeat) cover applications made outside Jobpot. Saved-but-not-applied jobs can't be imported yet.
-- Statuses: Applied, In review, Recruiter screen, Assessment, Interview, Offer, Rejected, Withdrawn, plus No reply (30+ days).
+- **Add a job** and **Import a file** (CSV, with a preview of what will be added, skipped, or might be a repeat) cover saved jobs and applications made outside Jobpot.
+- Statuses: Saved, Applied, In review, Recruiter screen, Assessment, Interview, Offer, Rejected, Withdrawn, plus No reply (30+ days). Saved does not mean applied; if a record has a previous application date/history, those facts are retained. Saved jobs are excluded from Gmail sorting and Insights.
+- Preserve last-contact dates. No reply requires a known application date and no recent status/contact activity; missing dates remain unknown.
 - Connects to Gmail (read emails + create drafts) and updates each job's status from new emails.
 - Each job has a **Draft message** button for cold messages, which are drafts only and sent by the user:
   - **Gmail:** saved to the user's Gmail Drafts folder.
@@ -154,7 +155,7 @@ _None right now._
 
 ## 9. Tracking dashboard + Jobpot integration plan
 
-_Agreed December 2, 2026. Steps 1–3 done December 2, 2026 in the local preview only; nothing is live yet. The legacy tracker data has not been imported._
+_Agreed December 2, 2026. Steps 1–5 have been checked locally, including the private data-transfer rehearsal. The combined code is on the tracking repository's main branch; the new Saved/import changes remain local. The live integration and final legacy-data import have not happened._
 
 **Goal:** combine the dashboard with Jobpot, preserving the existing tracking records under one chosen, existing Jobpot account. The complete integrated app will live in [job_tracking](https://github.com/keyan-huang/job_tracking), not the original Jobpot repository. Keep Jobpot's existing application foundation: one website, one login, and its existing Cloudflare D1 database as the permanent data home. The old shared dashboard password is not reused as an account password.
 
@@ -167,10 +168,11 @@ _Agreed December 2, 2026. Steps 1–3 done December 2, 2026 in the local preview
 
 ### Repository move and review checkpoints
 
-- **Approved repository home:** `keyan-huang/job_tracking`. The user chose to keep its code public. Personal data, credentials, database exports, and recovery archives stay outside GitHub.
+- **Approved repository home:** `keyan-huang/job_tracking`. All future commits go here, not the original Jobpot repository. The user chose to keep its code public. Personal data, credentials, database exports, and recovery archives stay outside GitHub.
+- **History cleanup (Dec 3, 2026):** the old tracker's `lib/seed.json` (16 personal application records) was removed from every commit with the user's approval, and both branches were replaced. Only that file changed; the latest code and all Jobpot commits are identical. The pre-cleanup history is kept in a private local backup. GitHub may still show old commits by direct link until GitHub Support clears its cache.
 - **Code ownership is separate from hosting:** changing GitHub repositories does not move or delete the existing Cloudflare Worker or D1 database. Keep the existing Cloudflare resources for the initial integration; moving Cloudflare accounts would require a separately approved data migration.
 - **Prepare locally first:** preserve both source trees and Git histories, then prepare the combined app on a separate local integration branch. Keep the original projects intact.
-- **Publishing is an approval gate:** the tracker's existing workflow runs remote database migrations and deploys on pushes to `main`. Do not push integration work to `main`; replace that workflow deliberately before any eventual launch. Commits and pushes need explicit approval.
+- **Publishing is an approval gate:** the old deployment workflow has been replaced with checks only, and the previously checked integration was pushed directly to `main` with approval. Further commits/pushes and any live migration/deployment still need approval.
 - **Review the independent preview:** demonstrate the combined app with made-up data before publishing. Database imports, live-site changes, helper/service changes, and retiring either original require approval of the exact changes.
 - **Retire only after independence is verified:** update setup/support links and reinstall the helper and daily schedule from the new local project path at cutover. Verify that neither the app nor its publishing/setup process needs the original Jobpot repository. Archive that repository before considering deletion.
 
@@ -201,6 +203,16 @@ _Agreed December 2, 2026. Steps 1–3 done December 2, 2026 in the local preview
 7. **Connect Insights.** Analyze imported and new applications together. Separate pre-interview outcomes, post-interview outcomes, and applications still waiting. Use stage history and available submission evidence; distinguish employer-confirmed feedback, possible explanations, and unknowns. Silence is not proof of rejection.
 8. **Verify, then launch with approval.** Check record counts/details, duplicate handling, Apply, status updates, account isolation, and a rehearsed rollback. Before the final transfer, take fresh backups and briefly pause edits in the old tracker so late changes are not missed. Keep the old tracker/database protected and intact during the trial; retire them only after acceptance and explicit approval, retaining a recovery backup.
 
+### Private transfer rehearsal completion record
+
+- Verified the original backup checksums, restored counts, integrity, relationships, and privately confirmed recipient. Used those snapshots, not fresh live exports; take fresh backups before the final transfer.
+- Added Saved state/filter for all accounts with the user's approval. Saved records are not relabeled Applied or included in Gmail/Insights. Preserved previous application dates/history where present, and kept missing titles/dates unknown.
+- Additive migration `0008_tracker_import.sql` preserves last-contact dates and one original JSON source record per imported job in `job_imports`, enabling repeat-import checks and lossless recovery. Source copies are never sent to the AI and are deleted with the job/account.
+- Rehearsed every source record, status-history entry, and contact on new private SQLite copies. All imported fields and existing rows were checked exactly, including other accounts, resumes, documents, and settings. Verified reversal and a no-op repeat import.
+- Similar company/title records within the source were kept separately and flagged, never silently merged. Exact URL conflicts or changed prior imports stop the import. Data-quality warnings and all record identifiers remain in the private report, not this public spec.
+- Lint, typecheck/build, existing helper tests, focused made-up-data transfer tests, local API behavior, and the Saved filter/progress/date labels in isolated Edge were checked. The public review preview contains made-up data only; private copies are not served.
+- No live database reads/writes, deployments, real helper/schedule changes, new AI calls, commits, or pushes in this rehearsal phase. The new code and migration remain local for review. Private transfer files are SQLite rehearsal files, not a directly executable production D1 plan.
+
 ### Step 1 completion record
 
 - Saved complete private SQL exports of both live databases. Restored each export to a separate private SQLite file and checked database integrity, relationships, and row counts against live.
@@ -227,7 +239,7 @@ _Agreed December 2, 2026. Steps 1–3 done December 2, 2026 in the local preview
 - **Applied to:** the preview database and the localhost:5173 copy (backed up first, privately). Not applied to the live database.
 - **Checked:** typecheck, lint, build, helper tests; adding, editing, contacts, dated status changes, import preview (repeats, bad dates, saved jobs), delete, and move back to Matches through the screen; another account can't read or change these records; Matches, Insights, and the 5173 copy still work; phone layout.
 - **Rollback note for step 8:** the original Jobpot code still works on the updated database (the new columns have defaults), with two cosmetic gaps to check in the rollback rehearsal: Recruiter screen and Withdrawn have no label in the old Applied tab, and the hidden "added" run could show as the last search until the next real search.
-- **Left for later steps:** importing the legacy tracker's records with their full history (step 5); saving the submitted resume version and description automatically at Apply (step 6); stage-based Insights (step 7); the live launch (step 8).
+- **Left for later steps:** the final live legacy-data import; saving the submitted resume version and description automatically at Apply (step 6); stage-based Insights (step 7); the live launch (step 8).
 
 ### Going back
 
