@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, getHelperStatus, type HelperStatus } from '../api'
 import { formatWhen, lastRunSentence, scheduleSentence } from '../lib/helperText'
+import { getComputerConnection, HelperOffline } from '../lib/helperClient'
 
-type Code = { code: string; expiresAt: number }
+type Code = { code: string; expiresAt: number; existingConnections: number[] }
 
-export function HelperConnect({ onConnected }: { onConnected: () => void }) {
+export function HelperConnect({ accountName, onConnected }: { accountName: string; onConnected: () => void }) {
   const [status, setStatus] = useState<HelperStatus | null>(null)
   const [code, setCode] = useState<Code | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [localState, setLocalState] = useState<string | null>(null)
 
   const load = useCallback(() => getHelperStatus().then(setStatus), [])
 
@@ -24,14 +26,26 @@ export function HelperConnect({ onConnected }: { onConnected: () => void }) {
   }, [])
 
   const connected = Boolean(status?.devices.length)
+  const connectionCreatedAt = status?.devices[0]?.connectedAt
+
+  useEffect(() => {
+    if (!connected) return
+    let active = true
+    getComputerConnection()
+      .then(() => active && setLocalState(null))
+      .catch((err: unknown) => active && setLocalState(
+        err instanceof HelperOffline ? 'The helper on this computer is offline.' : err instanceof Error ? err.message : 'Could not verify this computer. Try again.',
+      ))
+    return () => { active = false }
+  }, [connected, connectionCreatedAt])
 
   // While a code is showing, check every few seconds whether the helper has used it.
   useEffect(() => {
-    if (!code || connected) return
+    if (!code) return
     const timer = window.setInterval(async () => {
       const next = await getHelperStatus().catch(() => null)
       if (next) setStatus(next)
-      if (next?.devices.length) {
+      if (next?.devices.some(device => !code.existingConnections.includes(device.connectedAt))) {
         setCode(null)
         onConnected()
       } else if (Date.now() > code.expiresAt) setCode(null)
@@ -43,7 +57,8 @@ export function HelperConnect({ onConnected }: { onConnected: () => void }) {
     setError('')
     setBusy(true)
     try {
-      setCode(await api<Code>('/helper/pairing-code', { method: 'POST' }))
+      const next = await api<{ code: string; expiresAt: number }>('/helper/pairing-code', { method: 'POST' })
+      setCode({ ...next, existingConnections: status?.devices.map(device => device.connectedAt) ?? [] })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong. Try again.')
     } finally {
@@ -76,6 +91,10 @@ export function HelperConnect({ onConnected }: { onConnected: () => void }) {
   return (
     <section aria-labelledby="computer-heading" className="computer">
       <h2 id="computer-heading">Your computer</h2>
+      <p className="muted">
+        This connection is for {accountName} only. Other Jobpot accounts on this Mac keep their own Gmail, application
+        browser, and daily schedule. Your Copilot sign-in can be shared.
+      </p>
       {!status && !error && <p className="muted">Loading…</p>}
 
       {status && connected && (
@@ -84,6 +103,7 @@ export function HelperConnect({ onConnected }: { onConnected: () => void }) {
             <span className="dot" aria-hidden="true" /> Connected: {status.devices[0].name}
             <span className="muted"> · last active {formatWhen(status.devices[0].lastUsedAt)}</span>
           </p>
+          {localState && <p className="error" role="alert">{localState}</p>}
           <p>
             {status.settings
               ? scheduleSentence(status.settings)
@@ -91,6 +111,9 @@ export function HelperConnect({ onConnected }: { onConnected: () => void }) {
           </p>
           {status.lastRun && <p className="muted">{lastRunSentence(status.lastRun)}</p>}
           <div className="actions">
+            <button type="button" className="button button-quiet" onClick={getCode} disabled={busy}>
+              {busy ? 'One moment…' : 'Connect this account again'}
+            </button>
             <button type="button" className="button button-quiet" onClick={disconnect} disabled={busy}>
               Disconnect
             </button>
@@ -112,7 +135,7 @@ export function HelperConnect({ onConnected }: { onConnected: () => void }) {
         </>
       )}
 
-      {code && !connected && (
+      {code && (
         <div className="pairing">
           <p className="pairing-code" aria-label={`Connection code ${code.code.split('').join(' ')}`}>
             {code.code}

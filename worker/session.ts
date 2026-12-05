@@ -53,6 +53,10 @@ export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
     deleteCookie(c, SESSION_COOKIE, { path: '/', secure: true })
     return c.json({ error: 'Your session ended. Log in again.' }, 401)
   }
+  const expectedAccount = c.req.header('X-Jobpot-Account')
+  if (expectedAccount && expectedAccount !== session.user_id) {
+    return c.json({ error: 'Your Jobpot account changed in another tab. Refresh this page before continuing.' }, 409)
+  }
   c.set('userId', session.user_id)
   await next()
 })

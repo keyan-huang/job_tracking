@@ -300,8 +300,8 @@ export function MatchesTab() {
 
   async function write(job: Job, kind: PdfKind) {
     setNotice(null)
-    if (!(await helperOnline())) return setNotice({ jobId: job.id, text: HELPER_OFFLINE })
     try {
+      if (!(await helperOnline())) return setNotice({ jobId: job.id, text: HELPER_OFFLINE })
       const { id } = await api<{ id: string }>(`/jobs/${job.id}/documents`, { json: { kind } })
       const pending: DocSummary = { id, jobId: job.id, kind, status: 'pending', error: '', updatedAt: Date.now() }
       setDocs((d) => ({ ...d, [job.id]: { ...d[job.id], [kind]: pending } }))

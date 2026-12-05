@@ -117,8 +117,8 @@ export function JobDetails({ job, docs, onClose, onChanged, onRemoved }: Props) 
   async function draftMessage() {
     if (!job) return
     setMessage(null)
-    if (!(await helperOnline())) return setMessage({ kind: 'error', text: HELPER_OFFLINE, section: 'documents', id: job.id })
     try {
+      if (!(await helperOnline())) return setMessage({ kind: 'error', text: HELPER_OFFLINE, section: 'documents', id: job.id })
       const { id } = await api<{ id: string }>(`/jobs/${job.id}/documents`, { json: { kind: 'outreach' } })
       onChanged()
       await writeDocument(id)
@@ -222,7 +222,7 @@ export function JobDetails({ job, docs, onClose, onChanged, onRemoved }: Props) 
                       <span className="history-status">Applied</span>
                       <span className="muted">
                         {details.appliedDateUnknown ? 'Date unknown' : formatDay(details.appliedAt)} ·{' '}
-                        {details.origin === 'search' ? SOURCE_TEXT.apply : SOURCE_TEXT[details.origin === 'manual' ? 'added' : 'import']}
+                        {details.origin === 'search' ? SOURCE_TEXT.apply : SOURCE_TEXT[details.origin === 'manual' ? 'added' : details.origin === 'email' ? 'gmail' : 'import']}
                       </span>
                     </li>
                   )}

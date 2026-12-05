@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api'
-import { forgetComputer, HelperOffline } from '../lib/helperClient'
+import { forgetComputer, getHelperAccess, HelperOffline } from '../lib/helperClient'
 
 export function DeleteAccount({ onDeleted }: { onDeleted: (notice: string) => void }) {
   const [open, setOpen] = useState(false)
@@ -12,6 +12,11 @@ export function DeleteAccount({ onDeleted }: { onDeleted: (notice: string) => vo
     event.preventDefault()
     setError('')
     setBusy(true)
+    // Permission must be obtained before deleting the online account and its sign-in.
+    const permission = await getHelperAccess().then(
+      access => ({ access, error: null }),
+      (error: unknown) => ({ access: null, error }),
+    )
     try {
       await api('/account', { method: 'DELETE', json: { password } })
     } catch (err) {
@@ -21,7 +26,8 @@ export function DeleteAccount({ onDeleted }: { onDeleted: (notice: string) => vo
     }
     let notice = 'Your account and everything Jobpot saved have been deleted, including Jobpot’s data on this computer.'
     try {
-      await forgetComputer()
+      if (!permission.access) throw permission.error
+      await forgetComputer(permission.access)
     } catch (err) {
       notice =
         err instanceof HelperOffline
@@ -36,8 +42,9 @@ export function DeleteAccount({ onDeleted }: { onDeleted: (notice: string) => vo
       <h2 id="delete-heading">Delete account</h2>
       <p className="muted">
         Permanently deletes your account and everything Jobpot saved: resume, profile, saved answers, jobs, documents,
-        insights, and usage. It also clears Jobpot from this computer: Gmail access, the Jobpot browser window and its
-        saved logins, run files, and the daily schedule. Gmail drafts and files you downloaded stay. This can’t be undone.
+        insights, and usage. It also clears this account’s data from this computer: Gmail access, its Jobpot browser
+        window and saved logins, run files, and daily schedule. Other Jobpot accounts, Gmail drafts, and files you
+        downloaded stay. This can’t be undone.
       </p>
       {!open ? (
         <div className="actions">

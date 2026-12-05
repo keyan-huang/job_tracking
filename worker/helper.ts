@@ -92,6 +92,10 @@ export const requireHelper = createMiddleware<AppEnv>(async (c, next) => {
   if (!row) {
     return c.json({ error: 'This computer was disconnected. Get a new code in Profile and pair again.' }, 401)
   }
+  const expectedAccount = c.req.header('X-Jobpot-Account')
+  if (expectedAccount && expectedAccount !== row.user_id) {
+    return c.json({ error: 'This helper connection belongs to another account. Reconnect this account in Profile.' }, 403)
+  }
   await c.env.DB.prepare('UPDATE helper_tokens SET last_used_at = ? WHERE token_hash = ?').bind(Date.now(), tokenHash).run()
   c.set('userId', row.user_id)
   await next()
@@ -115,6 +119,26 @@ helperRoutes.use('/helper/usage', requireHelper)
 helperRoutes.route('/helper/usage', helperUsageRoutes)
 
 // Website (logged-in browser) routes.
+
+helperRoutes.get('/helper/access', requireUser, async (c) => {
+  const userId = c.get('userId')
+  const origin = new URL(c.req.url).origin
+  const expiresAt = Date.now() + 60_000
+  const devices = await c.env.DB.prepare('SELECT token_hash FROM helper_tokens WHERE user_id = ? ORDER BY created_at DESC LIMIT ?')
+    .bind(userId, MAX_DEVICES)
+    .all<{ token_hash: string }>()
+  const tickets = await Promise.all(devices.results.map(async ({ token_hash: secret }) => {
+    const connection = await sha256Hex(secret)
+    const payload = JSON.stringify(['jobpot-local-v1', origin, connection, userId, expiresAt])
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+    const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload))
+    return {
+      connection, accountId: userId, expiresAt,
+      signature: [...new Uint8Array(signature)].map(byte => byte.toString(16).padStart(2, '0')).join(''),
+    }
+  }))
+  return c.json({ tickets })
+})
 
 helperRoutes.post('/helper/pairing-code', requireUser, async (c) => {
   const userId = c.get('userId')
@@ -272,7 +296,14 @@ helperRoutes.post('/helper/pair', async (c) => {
        (SELECT token_hash FROM helper_tokens WHERE user_id = ? ORDER BY created_at DESC LIMIT ?)`,
     ).bind(row.user_id, row.user_id, MAX_DEVICES),
   ])
-  return c.json({ token }, 201)
+  return c.json({ token, userId: row.user_id }, 201)
+})
+
+helperRoutes.get('/helper/identity', requireHelper, async (c) => {
+  const userId = c.get('userId')
+  const user = await c.env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(userId).first<{ name: string }>()
+  if (!user) return c.json({ error: 'Account not found.' }, 404)
+  return c.json({ userId, name: user.name })
 })
 
 helperRoutes.get('/helper/profile', requireHelper, async (c) => {
@@ -280,8 +311,9 @@ helperRoutes.get('/helper/profile', requireHelper, async (c) => {
   const [profile, settings, seen] = await Promise.all([
     c.env.DB.prepare(
       `SELECT u.name, p.portfolio_url, p.linkedin_url, p.target_titles, p.target_locations, p.work_types, p.summary, p.self_id,
-              p.ai_consent, r.text
-       FROM users u JOIN profiles p ON p.user_id = u.id LEFT JOIN resumes r ON r.user_id = u.id WHERE u.id = ?`,
+              p.ai_consent, r.text, l.text AS linkedin_text
+       FROM users u JOIN profiles p ON p.user_id = u.id LEFT JOIN resumes r ON r.user_id = u.id
+       LEFT JOIN linkedin_profiles l ON l.user_id = u.id WHERE u.id = ?`,
     )
       .bind(userId)
       .first<{
@@ -295,6 +327,7 @@ helperRoutes.get('/helper/profile', requireHelper, async (c) => {
         self_id: string
         ai_consent: number
         text: string | null
+        linkedin_text: string | null
       }>(),
     readSettings(c, userId),
     c.env.DB.prepare('SELECT url FROM jobs WHERE user_id = ? AND found_at > ? ORDER BY found_at DESC LIMIT 1000')
@@ -311,6 +344,8 @@ helperRoutes.get('/helper/profile', requireHelper, async (c) => {
     workTypes: JSON.parse(profile.work_types),
     summary: profile.summary,
     resumeText: profile.text ?? '',
+    // Text from the LinkedIn PDF the user uploaded; empty when none.
+    linkedinText: profile.linkedin_text ?? '',
     workAuthorization: aiWorkAuthorization(parseSelfId(profile.self_id), profile.ai_consent),
     settings: settingsJson(settings),
     seenUrls: seen.results.map((r) => r.url),

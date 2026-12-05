@@ -4,15 +4,17 @@ import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
-import os from 'node:os'
 import path from 'node:path'
+import { accountHome } from './accounts.mjs'
 
-const GMAIL_FILE = path.join(process.env.JOBPOT_HOME ?? path.join(os.homedir(), '.jobpot'), 'gmail.json')
+const gmailFile = () => path.join(accountHome(), 'gmail.json')
 const SCOPES = ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/gmail.compose']
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 const MAX_PER_COMPANY = 15
 const MAX_TEXT = 4000
 const SEEN_LIMIT = 5000
+const DISCOVERY_DAYS = 90
+const CONFIRMATION = /(?:thank you|thanks) for (?:applying|your application)|(?:we(?: have|'ve)? )?received your application|your application (?:has been|was) (?:successfully )?(?:received|submitted)|application (?:received|confirmation)|successfully submitted your application/i
 
 // Ordered: the first matching rule wins when only one status matches.
 const RULES = [
@@ -30,15 +32,16 @@ const APPLICATION_WORDS = /applica|candida|interview|position|role|opportunit|re
 
 export function readGmail() {
   try {
-    return JSON.parse(fs.readFileSync(GMAIL_FILE, 'utf8'))
-  } catch {
-    return null
+    return JSON.parse(fs.readFileSync(gmailFile(), 'utf8'))
+  } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
   }
 }
 
 function writeGmail(data) {
-  fs.mkdirSync(path.dirname(GMAIL_FILE), { recursive: true, mode: 0o700 })
-  fs.writeFileSync(GMAIL_FILE, JSON.stringify(data, null, 2), { mode: 0o600 })
+  fs.mkdirSync(path.dirname(gmailFile()), { recursive: true, mode: 0o700 })
+  fs.writeFileSync(gmailFile(), JSON.stringify(data, null, 2), { mode: 0o600 })
 }
 
 async function googleClient(api) {
@@ -59,11 +62,12 @@ async function tokenRequest(params) {
   return data
 }
 
-let accessCache = null
+const accessCaches = new Map()
 
 async function accessToken(api) {
   const saved = readGmail()
   if (!saved?.refreshToken) throw new Error('Gmail is not connected.')
+  const accessCache = accessCaches.get(accountHome())
   if (accessCache && accessCache.expires > Date.now() + 60_000) return accessCache.token
   const client = await googleClient(api)
   const data = await tokenRequest({
@@ -72,8 +76,8 @@ async function accessToken(api) {
     refresh_token: saved.refreshToken,
     grant_type: 'refresh_token',
   })
-  accessCache = { token: data.access_token, expires: Date.now() + data.expires_in * 1000 }
-  return accessCache.token
+  accessCaches.set(accountHome(), { token: data.access_token, expires: Date.now() + data.expires_in * 1000 })
+  return data.access_token
 }
 
 async function gmail(api, route, options = {}) {
@@ -147,7 +151,7 @@ export async function connectGmail(api, { log = console.log } = {}) {
     grant_type: 'authorization_code',
   })
   if (!tokens.refresh_token) throw new Error('Google didn’t return long-term access. Remove Jobpot from your Google account’s third-party access and try again.')
-  accessCache = { token: tokens.access_token, expires: Date.now() + tokens.expires_in * 1000 }
+  accessCaches.set(accountHome(), { token: tokens.access_token, expires: Date.now() + tokens.expires_in * 1000 })
   writeGmail({ refreshToken: tokens.refresh_token, email: '', connectedAt: Date.now(), lastCheckedAt: null, seen: [] })
   const profile = await gmail(api, '/profile')
   writeGmail({ ...readGmail(), email: profile.emailAddress })
@@ -159,8 +163,8 @@ export async function disconnectGmail() {
   if (saved?.refreshToken) {
     await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(saved.refreshToken)}`, { method: 'POST' }).catch(() => {})
   }
-  fs.rmSync(GMAIL_FILE, { force: true })
-  accessCache = null
+  fs.rmSync(gmailFile(), { force: true })
+  accessCaches.delete(accountHome())
 }
 
 export function gmailStatus() {
@@ -233,11 +237,120 @@ function searchQuery(company, after) {
   return `after:${day} -from:me -in:sent -in:drafts "${core}"`
 }
 
+const normalize = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+async function discoverApplications(api, { extractApplications, recheck, deadline = Infinity }) {
+  const saved = readGmail()
+  const startedAt = Date.now()
+  const earliest = startedAt - DISCOVERY_DAYS * 24 * 60 * 60 * 1000
+  const after = recheck ? earliest : Math.max(earliest, (saved.discoveryCheckedAt ?? earliest) - 2 * 24 * 60 * 60 * 1000)
+  const seen = new Map(recheck ? [] : Object.entries(saved.discoverySeen ?? {}))
+  const query = `after:${Math.floor(after / 1000)} before:${Math.floor(startedAt / 1000) + 1} -from:me -in:sent -in:drafts ` +
+    '{"thank you for applying" "thanks for applying" "thank you for your application" "received your application" "application received" "application confirmation" "your application has been received" "your application was received" "successfully submitted your application"}'
+  let pageToken = ''
+  const pages = new Set()
+  const fetched = new Set()
+  const batch = []
+  let applicationsAdded = 0
+  let discoverySkipped = 0
+  let emailsRead = 0
+  let aiRequests = 0
+  let pending = false
+  const save = complete => {
+    const current = readGmail()
+    writeGmail({
+      ...current,
+      discoverySeen: Object.fromEntries([...Object.entries(current.discoverySeen ?? {}), ...seen].filter(([, date]) => date >= earliest)),
+      ...(complete ? { discoveryCheckedAt: startedAt } : {}),
+    })
+  }
+  const processBatch = async () => {
+    if (!batch.length) return true
+    if (Date.now() + 15_000 >= deadline) return false
+    const result = await extractApplications(batch)
+    if (!Array.isArray(result.items)) throw new Error('The confirmation email analysis could not be read. Try Check Gmail now again.')
+    aiRequests += result.aiRequests ?? 0
+    const applications = []
+    const indexes = new Set()
+    for (const item of result.items) {
+      if (!Number.isInteger(item?.index) || !batch[item.index] || indexes.has(item.index)) {
+        throw new Error('The confirmation email analysis returned an invalid message reference. Try again.')
+      }
+      indexes.add(item.index)
+      const email = batch[item.index]
+      const company = typeof item.company === 'string' ? item.company.trim().replace(/\s+/g, ' ') : ''
+      const title = typeof item.title === 'string' ? item.title.trim().replace(/\s+/g, ' ') : ''
+      const quote = typeof item.quote === 'string' ? item.quote.trim() : ''
+      const evidence = ` ${normalize(`${email.from} ${email.subject} ${email.text}`)} `
+      if (item.confirmed !== true || item.confidence !== 'high' || !company || company.length > 200 ||
+          !title || title.length > 200 || !quote || quote.length > 240 || !CONFIRMATION.test(quote) ||
+          !evidence.includes(` ${normalize(company)} `) || !evidence.includes(` ${normalize(title)} `) ||
+          !evidence.includes(` ${normalize(quote)} `)) continue
+      applications.push({
+        messageKey: crypto.createHash('sha256').update(JSON.stringify([saved.email, email.id])).digest('hex'),
+        company, title, emailDate: email.emailDate, subject: email.subject.slice(0, 200), quote,
+      })
+    }
+    discoverySkipped += batch.length - applications.length
+    if (applications.length) {
+      const out = await api('POST', '/helper/gmail/applications', { applications })
+      if (!Number.isInteger(out.added) || out.added < 0 || out.added > applications.length) {
+        throw new Error('Jobpot could not confirm how many applications were added. Try Check Gmail now again.')
+      }
+      applicationsAdded += out.added
+    }
+    for (const email of batch) seen.set(email.id, email.emailDate)
+    batch.length = 0
+    save(false)
+    return true
+  }
+  do {
+    const params = new URLSearchParams({ q: query, maxResults: '100', ...(pageToken ? { pageToken } : {}) })
+    const list = await gmail(api, `/messages?${params}`)
+    if (list.messages !== undefined && !Array.isArray(list.messages)) throw new Error('Gmail returned an unreadable confirmation list. Try again.')
+    for (const { id } of list.messages ?? []) {
+      if (typeof id !== 'string' || !id) throw new Error('Gmail returned an invalid confirmation reference. Try again.')
+      if (seen.has(id) || fetched.has(id)) continue
+      if (Date.now() + 15_000 >= deadline) { pending = true; break }
+      const message = await gmail(api, `/messages/${id}?format=full`)
+      fetched.add(id)
+      const email = {
+        id, subject: header(message, 'Subject'), from: header(message, 'From'),
+        text: plainText(message.payload).slice(0, MAX_TEXT), emailDate: Number(message.internalDate),
+      }
+      if (!Number.isSafeInteger(email.emailDate) || email.emailDate <= 0) throw new Error('A confirmation email has no valid received date. Try again.')
+      emailsRead++
+      if (!CONFIRMATION.test(`${email.subject} ${email.text}`)) { seen.set(id, email.emailDate); continue }
+      batch.push(email)
+      if (batch.length === 20 && !(await processBatch())) { pending = true; break }
+    }
+    if (pending) break
+    pageToken = list.nextPageToken ?? ''
+    if (pageToken && pages.has(pageToken)) throw new Error('Gmail repeated a confirmation page. Try Check Gmail now again.')
+    pages.add(pageToken)
+  } while (pageToken)
+  if (!pending && !(await processBatch())) pending = true
+  save(!pending)
+  return { applicationsAdded, discoverySkipped, discoveryPending: pending, emailsRead, aiRequests }
+}
+
 // Finds emails about applied jobs and works out new statuses. classifyWithAi handles emails the rules can't decide.
-export async function checkGmail(api, { classifyWithAi, log = console.log, recheck = false } = {}) {
+export async function checkGmail(api, { classifyWithAi, extractApplications, log = console.log, recheck = false, deadline } = {}) {
   const saved = readGmail()
   if (!saved?.refreshToken) throw new Error('Gmail is not connected.')
-  const { jobs } = await api('GET', '/helper/gmail/applied')
+  const tracked = await api('GET', '/helper/gmail/applied')
+  if (tracked.discoveryEnabled && !extractApplications) throw new Error('Update the Jobpot helper to discover applications from confirmation emails.')
+  const discovery = tracked.discoveryEnabled
+    ? await discoverApplications(api, { extractApplications, recheck, deadline })
+    : { applicationsAdded: 0, discoverySkipped: 0, discoveryPending: false, emailsRead: 0, aiRequests: 0, discoveryUnavailable: true }
+  if (discovery.discoveryUnavailable) log('Application discovery needs the latest Jobpot website. Checking existing application statuses only.')
+  if (discovery.discoveryPending) {
+    const summary = { ...discovery, updates: 0, unclear: 0 }
+    writeGmail({ ...readGmail(), lastCheckedAt: Date.now(), lastResult: summary })
+    log(`Gmail discovery paused at the search time limit: ${discovery.applicationsAdded} applications added. Remaining emails will be checked next time.`)
+    return summary
+  }
+  const { jobs } = discovery.applicationsAdded ? await api('GET', '/helper/gmail/applied') : tracked
   // recheck re-reads emails checked before, e.g. after the rules change.
   const seen = new Set(recheck ? [] : (saved.seen ?? []))
   const byCompany = new Map()
@@ -278,11 +391,10 @@ export async function checkGmail(api, { classifyWithAi, log = console.log, reche
     }
   }
 
-  let aiRequests = 0
+  let aiRequests = discovery.aiRequests
   if (unclear.length && classifyWithAi) {
     const result = await classifyWithAi(unclear)
-    aiRequests = result.aiRequests ?? 0
-    if (aiRequests) await api('POST', '/helper/usage', { kind: 'gmail', aiRequests }).catch(() => {})
+    aiRequests += result.aiRequests ?? 0
     for (const item of result.items) {
       const email = unclear[item.index]
       if (!email || !item.status) continue
@@ -302,14 +414,14 @@ export async function checkGmail(api, { classifyWithAi, log = console.log, reche
   // Oldest first, so the latest email decides the final status.
   decided.sort((a, b) => (a.emailDate ?? 0) - (b.emailDate ?? 0))
   const out = decided.length ? await api('POST', '/helper/gmail/statuses', { updates: decided }) : { changed: 0 }
-  const summary = { emailsRead: newlySeen.length, updates: out.changed, unclear: unclear.length, aiRequests }
+  const summary = { ...discovery, emailsRead: discovery.emailsRead + newlySeen.length, updates: out.changed, unclear: unclear.length, aiRequests }
   writeGmail({
     ...readGmail(),
     seen: [...seen, ...newlySeen].slice(-SEEN_LIMIT),
     lastCheckedAt: Date.now(),
     lastResult: summary,
   })
-  log(`Gmail checked: ${summary.emailsRead} new emails, ${summary.updates} status updates.`)
+  log(`Gmail checked: ${summary.applicationsAdded} applications added, ${summary.updates} status updates, ${summary.discoverySkipped} confirmations skipped because details were unclear.`)
   return summary
 }
 

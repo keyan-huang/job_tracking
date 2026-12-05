@@ -33,17 +33,22 @@ A public website for job seekers, connected to an AI coding agent (GitHub Copilo
 - Statuses: Saved, Applied, In review, Recruiter screen, Assessment, Interview, Offer, Rejected, Withdrawn, plus No reply (30+ days). Saved does not mean applied; if a record has a previous application date/history, those facts are retained. Saved jobs are excluded from Gmail sorting and Insights.
 - Preserve last-contact dates. No reply requires a known application date and no recent status/contact activity; missing dates remain unknown.
 - Connects to Gmail (read emails + create drafts) and updates each job's status from new emails.
+- **Discover missing applications:** Gmail checks also search application-confirmation emails from the past 90 days on the first scan, then new confirmations with a short overlap. Discovery reads all matching result pages and extracts company/title only when the email explicitly confirms an application and the details are present. It adds missing applications as Applied, reuses an exact matching unapplied search result, and skips existing applications and Saved jobs without changing them. Confirmation date, subject, and a short quote are kept as evidence; the exact application date remains unknown unless the user supplies it. Do not invent a job link, location, score, or attached resume. A private hashed message reference and company/title matching prevent duplicate additions. The Gmail card reports additions and unclear confirmations skipped; the table refreshes after a user-triggered check using its existing refresh behavior. No follow-up automation is added.
 - Each job has a **Draft message** button for cold messages, which are drafts only and sent by the user:
   - **Gmail:** saved to the user's Gmail Drafts folder.
   - **LinkedIn:** shown with a Copy button.
 
 ### Tab 3 — Insights
-- Collects jobs that rejected me or have had no reply for more than a month.
-- Explains why each one didn't match and suggests projects to add to my resume, based on requirements that come up often.
+- One whole-picture **Insight report** across all applications (Saved and Withdrawn excluded) that explains why applications are rejected or get no reply after 30 days, by comparing them with the ones that moved forward (reached a recruiter screen or later). It is not a note per job.
+- Generated only when the user clicks **Generate report**, never during the daily search. The request is saved to the account; the paired helper checks every 30 seconds, claims it once, and runs it (up to 25 minutes). Show **Waiting for computer** separately from **Generating**. Unclaimed requests expire after 10 minutes; a claimed report that hasn't finished after 40 minutes shows as failed. The last report stays visible, with a note when applications have new outcomes since it was made.
+- Story layout, same sections for every user: verdict and summary; where applications stop; why they stop (hard skills, seniority, field, soft skills, unclear); move-forward rate by years asked; what moved-forward applications had in common; skills asked for and where the résumé, LinkedIn, and portfolio show them; **Your profile, side by side**; **How you compare** (projects and skills that people in these roles show and the user doesn't, from public pages only, counts without names); **Market notes** (Levels.fyi pay and labeled community quotes); **Fix first** (ranked, including LinkedIn keywords and a suggested headline); **Not enough data yet**; and the applications, collapsed.
+- Charts are computed on the page from the server's groups and the per-job facts the AI extracted, not from numbers the AI wrote. Groups and chart bands under 5 applications show "Not enough data yet"; soft skills need 5 interviews or employer feedback. With fewer than 5 outcomes overall, only the profile side by side and LinkedIn keywords are shown.
+- Instructions for the AI: `.github/skills/jobpot-insights`. Deferred: per-application analysis (gap type, evidence, and confidence for each job).
 
 ### Tab 4 — Profile
 - Shows my personal info. The LLM generates it and keeps it updated as more info gets saved.
 - Daily AI-usage report: AI requests per day for the last 30 days, split by feature (Copilot reports requests, not tokens).
+- **LinkedIn profile:** upload LinkedIn's **Save to PDF** export; only its text is kept, for the Insight report. Replace or remove it any time.
 - Self-identification (optional), privacy policy link, and Delete account.
 - The user can edit their info.
 
@@ -54,10 +59,15 @@ A public website for job seekers, connected to an AI coding agent (GitHub Copilo
 - **Storage:** Cloudflare D1 (database) only. No R2, so no payment card is needed.
   - Accounts, jobs, statuses, and usage.
   - Uploaded resume file (PDF or Word, max 1.9 MB to stay under D1's 2 MB row limit).
+  - Text of the uploaded LinkedIn PDF (no file).
   - Tailored resumes and cover letters are saved as text and turned into PDFs on download.
 - **Helper connection:**
   - The helper links to the user's account once with a pairing code (Profile > Connect your computer), then uploads daily search results.
   - The website talks directly to the helper on the same computer to open Apply (step 4). Chrome asks the user for permission once.
+  - Multiple Jobpot accounts on one macOS login may share a Copilot sign-in and its allowance, but never a local Jobpot workspace. Pairing another account adds a connection instead of overwriting one. The existing first account keeps its local files; additional accounts get clean private folders under `~/.jobpot/accounts/<id>/`.
+  - Every local action, including status reads, requires a short-lived signed permission issued only for the signed-in account's helper connections. The website verifies helper version 3 before sending actions; mismatched, unpaired, or older connections are blocked. A stale browser tab whose account changed in another tab must refresh before acting.
+  - Gmail credentials/cache, application-browser sessions and logins, run files and locks, catch-up history, and launchd schedules are account-scoped. The shared helper polls Insights and catch-up work for each account; background agents inherit their originating workspace. CLI commands require `--account <id>` when more than one account is connected; `jobpot accounts` lists the choices.
+  - Profile identifies the account the connection is for and allows reconnecting it without deleting other accounts. Forgetting/deleting an account clears only its workspace and schedule, preserving other accounts and the shared service.
 - **Accounts:** sign up and log in; stay logged in for 7 days.
 - **Stored per user:** resume, portfolio link, self-identification answers (e.g. race), and the fields saved from autofill.
 - **Sensitive info:** with the user's consent (off by default), the AI may use work authorization and sponsorship. Gender, race, veteran, and disability answers never go to the AI.
@@ -109,25 +119,25 @@ Each step is tested before the next one starts.
    - Matches shows the latest search by tier, with earlier matches below. Profile > Daily search edits jobs per day, time and AI limits, sites, and tier cutoffs. The search time is changed through the agent, because it updates the Mac schedule.
 4. **Apply (Tab 1 actions):** autofill in the Jobpot browser profile, "Applied?" prompt, saved answers, tailored resume and cover letter PDFs. _Status: built and tested locally._
    - The helper now runs as a background service (`jobpot serve`, installed when pairing). The website calls it on this computer at `127.0.0.1:47821`; only the paired Jobpot website may call it.
-   - Apply opens the job in the Jobpot browser window (separate Edge/Chrome profile in `~/.jobpot/browser-profile`). Autofill is plain code, not AI: free and instant. It only runs on known application sites and the job's own site.
+   - Apply opens the job in that account's Jobpot browser window (separate Edge/Chrome profile in its private workspace's `browser-profile` folder). Autofill is plain code, not AI: free and instant. It only runs on known application sites and the job's own site.
    - Autofill uses the resume header (name, email, phone, city, links) and saved answers, attaches the tailored resume PDF if ready (otherwise the uploaded resume), outlines empty fields, and focuses the first required one.
    - Answers the user types are saved when they answer "Applied?" (Yes or No). Passwords, SSNs, bank/card details, and answers over 300 characters are never saved. Profile > Saved answers lists them, with Delete.
    - "Yes" moves the job to the Applied tab (basic list with "Move back to Matches"); "No" returns to the job.
    - Tailored resume and cover letter: Copilot writes them on the user's computer (about 1 AI request and 1–3 minutes each); the browser turns the text into a PDF on download.
 5. **Applied jobs (Tab 2):** dashboard, Gmail connection and status updates, Draft message button. Needs a Google Cloud project. _Status: built and tested locally._
    - Gmail uses "Sign in with Google" (read + create drafts). The Jobpot owner's Google Cloud OAuth client (Desktop app) is stored as server secrets (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`; locally in git-ignored `.dev.vars`) and handed only to paired helpers, so users just click Connect Gmail.
-   - The helper reads Gmail on the user's computer; the token stays in `~/.jobpot/gmail.json`. Only status, email date, subject, and one short quote are uploaded.
+   - The helper reads Gmail on the user's computer; the token stays in that account's private workspace's `gmail.json`. Status, email date, subject, and one short quote are uploaded. For new application confirmations, it also uploads the company, role, and a private hashed message reference; never the full email.
    - Status rules run first; only unclear emails go to Copilot (one batch). Statuses only move forward (Rejected can follow any); unsure updates wait for the user to confirm. No reply = Applied or In review for 30+ days.
    - Checked during each daily search and with **Check Gmail now**. Users can also set a status by hand.
    - **Draft message** writes a LinkedIn note (Copy) and an email saved to Gmail Drafts with no recipient.
-6. **Insights (Tab 3):** rejection analysis and project ideas. _Status: built and tested locally._
-   - Uses applications that were rejected or had no reply for 30+ days. Copilot reads the profile and job postings on the user's computer (about 1 AI request) and returns a summary, common gaps (with how many jobs asked for each), longer-term gaps, 2–4 project ideas (size and an example resume line for once it's done), and a reason per job.
-   - Refreshes automatically after a daily search when new rejected or no-reply jobs appear, or with **Refresh insights**. When there's no clear pattern yet, it says so instead of guessing.
+6. **Insights (Tab 3):** the whole-picture Insight report (see Tab 3). _Status: redesigned and built locally; tested with made-up data._
+   - Copilot reads every application, the résumé, the LinkedIn PDF text, the portfolio, and public pages on the user's computer, and returns per-job facts plus the report sections. The helper keeps only the expected fields and enforces the small-data and soft-skill rules in code.
+   - Runs only with **Generate report**; the daily search no longer refreshes Insights.
 7. **Usage and privacy:** Tab 4 token report, sensitive-info consent, delete account, privacy policy page. _Status: built and tested locally._
    - Every AI use (search, resume, cover letter, message, insights, Gmail sorting) is logged with its date. Profile > AI usage shows today, the last 30 days as a bar chart, and totals by feature. Past usage was copied in from earlier runs.
    - Profile > Self-identification: gender, race or ethnicity, veteran, disability, work authorization, and sponsorship, each optional with "Prefer not to say". Autofill picks the matching option on application forms.
    - AI consent (a checkbox in the same section, off by default) lets the daily search use work authorization and sponsorship to rank lower the jobs the user can't take. Earlier consent from setup was reset because its meaning changed.
-   - Delete account asks for the password, deletes every row for the account, then asks the helper to clear this computer (Gmail access, browser profile, run files, schedules). The helper only does this if its own connection was the one deleted. `jobpot forget` does the same by hand.
+   - Delete account asks for the password, obtains a short-lived cleanup permission, deletes every row for the account, then asks the helper to clear that account's local workspace (Gmail access, browser profile, run files, schedule). The helper confirms that account's connection was revoked before clearing anything. Other accounts and the shared helper remain. `jobpot forget --account <id>` does the same local cleanup by hand.
    - Privacy policy page at `#privacy`, linked from the login screen and the footer. Contact is through GitHub Issues.
 8. **Launch:** go live publicly; request Google's review for Gmail access. _Status: live on the free workers.dev address; Gmail stays invite-only for now._
    - Cloudflare: D1 database `jobpot` (all migrations applied), Google keys stored as Worker secrets, deployed with `npm run deploy`.
@@ -146,12 +156,15 @@ _None right now._
 3. For missing JD, search website like level.fyi and glassdoor for compensation and role details.
 4. Take company rating from glassdoor and others into score calc
 5. Add manual job entry upload to tab 1
+6. Deferred: per-application analysis in Insights (gap type, evidence, and confidence for each job, shown collapsed under the report). Not part of the first version of the Insight report.
    
 ## 8. Random ideas (don't explore now)
 1. Filter "Like" jobs and generate a separate scale you can switch bwt "most resume matching" or "most liked jobs"
 2. Have a AI-generated 3 secs "a day at work" short vid at this company from sources like Blind, Reddit, and Stack Overflow Jobs. and more short vids showing how the company is diff from others, potential making money from these videos through ads or sponsorships.
 3. You can get paid 30% more if you apply for this job
 4. Search not just jobs, non profits and volunteering to find opportunities that match your skills and interests.
+5. Search forums and salary sites such as Levels.fyi, Blind, and Glassdoor for salary ranges and required years of experience for each role.
+
 
 ## 9. Tracking dashboard integration
 
@@ -159,5 +172,5 @@ _Launched December 3, 2026._ The separate job-tracking dashboard was merged into
 
 - **For everyone:** the Job dashboard, Saved status, and the tracking fields are product-wide. Every account sees and manages only its own records.
 - **One-time import:** the old tracker's records were imported into the owner's account only. Each imported job keeps its original source record in `job_imports` (never sent to the AI; deleted with the job or account). The old tracker is no longer used; retiring it needs approval.
-- **Deferred — stage-based Insights:** analyze imported and new applications together. Separate pre-interview outcomes, post-interview outcomes, and applications still waiting. Use stage history and the **What you sent** records; distinguish employer-confirmed feedback, possible explanations, and unknowns. Silence is not proof of rejection.
+- **Stage-based Insights (built in the Insight report):** imported and new applications are analyzed together, grouped as moved forward, stopped, or waiting by the furthest stage reached, using the **What you sent** records and employer feedback; findings are labeled Confirmed, Likely, or Unknown. Silence is not proof of rejection.
 - **Going back:** recovery backups, the import's undo file, and the previous Worker version are kept privately outside GitHub. A Worker rollback alone doesn't change the database.

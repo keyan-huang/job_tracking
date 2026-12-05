@@ -39,11 +39,25 @@ export function PrivacyPage() {
             (names and how to reach them), last-contact dates, salary, labels, stars, and job descriptions you save.
           </li>
           <li>For a full tracker import, the original source record and its import reference are kept for recovery and to prevent repeat imports. This source copy is not sent to the AI and is deleted with the job or your account.</li>
-          <li>For each status update from Gmail: the email’s date, subject, and one short quote. Never the full email.</li>
-          <li>Tailored resumes, cover letters, message drafts, insights, search settings, and how many AI requests were used each day.</li>
+          <li>
+            For Gmail updates: the email’s date, subject, and one short quote. For a newly discovered application:
+            the company, job title, and a private hashed message reference to prevent duplicates. These are deleted
+            with the job or your account. Never the full email.
+          </li>
+          <li>The text of the LinkedIn PDF you upload in Profile (not the file). You can remove it at any time.</li>
+          <li>
+            Tailored resumes, cover letters, message drafts, your Insight report, search settings, and how many AI requests
+            were used each day. The report’s comparison with people in similar roles keeps only counts, never their names or
+            profile links.
+          </li>
         </ul>
 
         <h2>What stays on your computer</h2>
+        <p>
+          Each connected Jobpot account has its own private local workspace for the items below. Accounts on the same
+          Mac can share your Copilot sign-in, but Jobpot checks the signed-in account before choosing a workspace.
+          Separate workspaces do not prevent someone using the same Mac user from accessing that user’s files.
+        </p>
         <ul>
           <li>Your Gmail sign-in, if you connect Gmail. It never leaves your computer.</li>
           <li>The Jobpot browser window’s profile, including any job-site logins you make in it.</li>
@@ -53,17 +67,20 @@ export function PrivacyPage() {
         <h2>The AI</h2>
         <p>
           Jobpot uses your own GitHub Copilot account, running on your computer. Jobpot has no AI service of its own. What
-          Copilot sees: your resume, profile, and job descriptions (including ones you saved on the Job dashboard or that were saved when you applied); and the text of an email when the rules can’t tell
-          what it says. Your work authorization and sponsorship answers are shared only if you turn that on in Profile.
+          Copilot sees: your resume, LinkedIn PDF text, portfolio site, profile, and job descriptions (including ones you saved on the Job dashboard or that were saved when you applied); and the text of an email when the rules can’t tell
+          what it says; and excerpts of application-confirmation emails to identify the employer and job title for
+          missing applications. Your work authorization and sponsorship answers are shared only if you turn that on in Profile.
           Your gender, race, veteran, and disability answers, your saved form answers, and your Job dashboard notes and contacts are never sent to the AI. GitHub
           handles what Copilot receives under its own privacy statement.
         </p>
 
         <h2>Gmail</h2>
         <p>
-          If you connect Gmail, Jobpot asks Google for permission to read your email and create drafts. It only searches
-          for emails that mention companies you applied to, and it never sends email. Drafts are saved for you to review
-          and send yourself. Only the status, date, subject, and one short quote from each relevant email are uploaded.
+          If you connect Gmail, Jobpot asks Google for permission to read your email and create drafts. It searches for
+          application confirmations from the past 90 days on the first check, then new confirmations, and for replies
+          mentioning companies in your tracked applications. Clear confirmations can add missing applications to your
+          dashboard. It never sends email. Drafts are saved for you to review and send yourself. Only application
+          details, a private hashed message reference, status, date, subject, and one short quote are uploaded.
           No person reads your email.
         </p>
         <p>
@@ -79,7 +96,9 @@ export function PrivacyPage() {
         <p>
           Jobpot doesn’t sell or share your data and has no ads, trackers, or analytics. It relies on: Cloudflare, which
           hosts the website and database; GitHub Copilot, through your own account; and Google, only if you connect Gmail.
-          The job search browses job sites without signing in. The website uses one cookie to keep you logged in for 7
+          The job search browses job sites without signing in. When you generate an Insight report, Copilot also reads
+          public pages without signing in: your portfolio, company team pages, salary sites like Levels.fyi, and public
+          forum posts. The website uses one cookie to keep you logged in for 7
           days.
         </p>
 
@@ -88,8 +107,10 @@ export function PrivacyPage() {
           <li>Edit your details, self-identification, and AI permission in Profile at any time.</li>
           <li>Delete any saved answer in Profile, and disconnect Gmail on the Job dashboard.</li>
           <li>
-            Delete your account in Profile. This deletes everything above from the database right away and clears Jobpot
-            from your computer. Copies in Cloudflare’s automatic database backups are gone within 30 days.
+            Delete your account in Profile. This deletes its data from the database right away and asks the helper to
+            clear that account’s local workspace and schedule, without removing other Jobpot accounts on the Mac.
+            If the helper is unavailable or still running a search for this account, the website explains how to
+            finish local cleanup. Copies in Cloudflare’s automatic database backups are gone within 30 days.
           </li>
         </ul>
 

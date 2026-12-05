@@ -1,6 +1,18 @@
 import { useState } from 'react'
 import { formatWhen } from '../lib/helperText'
-import { checkGmail, connectGmail, disconnectGmail, HELPER_OFFLINE, HelperOffline, type GmailStatus } from '../lib/helperClient'
+import { checkGmail, connectGmail, disconnectGmail, HELPER_OFFLINE, HelperOffline, type GmailCheckResult, type GmailStatus } from '../lib/helperClient'
+
+function checkMessage(result: GmailCheckResult) {
+  const updates = `${result.updates} status ${result.updates === 1 ? 'update' : 'updates'}`
+  if (result.discoveryUnavailable || result.applicationsAdded === undefined) {
+    return `${updates} found. Update the Jobpot website and helper to also discover missing applications.`
+  }
+  const added = `${result.applicationsAdded} new ${result.applicationsAdded === 1 ? 'application' : 'applications'} added`
+  const skipped = result.discoverySkipped
+    ? ` ${result.discoverySkipped} ${result.discoverySkipped === 1 ? 'confirmation was' : 'confirmations were'} skipped because the details were unclear.`
+    : ''
+  return `${added}, ${updates}.${skipped}${result.discoveryPending ? ' The search time limit was reached; remaining emails will be checked next time.' : ''}`
+}
 
 export function GmailCard({ status, onChange }: { status: GmailStatus | 'offline' | null; onChange: () => void }) {
   const [busy, setBusy] = useState<'' | 'connect' | 'check' | 'disconnect'>('')
@@ -14,22 +26,22 @@ export function GmailCard({ status, onChange }: { status: GmailStatus | 'offline
         const out = await connectGmail()
         setMessage({ kind: 'success', text: `Connected ${out.email}. Checking for updates…` })
         const result = await checkGmail()
-        setMessage({ kind: 'success', text: `Connected ${out.email}. ${result.updates} status ${result.updates === 1 ? 'update' : 'updates'} found.` })
+        setMessage({ kind: 'success', text: `Connected ${out.email}. ${checkMessage(result)}` })
       } else if (kind === 'check') {
         const result = await checkGmail()
         setMessage({
           kind: 'success',
-          text: `Checked ${result.emailsRead} new ${result.emailsRead === 1 ? 'email' : 'emails'}: ${result.updates} status ${result.updates === 1 ? 'update' : 'updates'}.`,
+          text: checkMessage(result),
         })
       } else {
         if (!window.confirm('Disconnect Gmail? Jobpot will stop updating statuses from your email.')) return
         await disconnectGmail()
       }
-      onChange()
     } catch (err) {
       setMessage({ kind: 'error', text: err instanceof HelperOffline ? HELPER_OFFLINE : (err as Error).message })
     } finally {
       setBusy('')
+      onChange()
     }
   }
 
@@ -41,8 +53,9 @@ export function GmailCard({ status, onChange }: { status: GmailStatus | 'offline
       {status && status !== 'offline' && !status.connected && (
         <>
           <p>
-            Connect Gmail so Jobpot can update each application from replies, and save outreach messages as drafts. Your
-            email is read on this computer only; Jobpot keeps just the status and one short line from each update.
+            Connect Gmail so Jobpot can find application confirmations from the past 90 days, add missing applications,
+            update statuses from replies, and save outreach messages as drafts. Gmail access stays on this computer.
+            Copilot reads matching confirmation excerpts; Jobpot saves application details and short email references.
           </p>
           <div className="actions">
             <button type="button" className="button button-primary" onClick={() => run('connect')} disabled={!!busy}>
@@ -60,7 +73,10 @@ export function GmailCard({ status, onChange }: { status: GmailStatus | 'offline
               · {status.lastCheckedAt ? `last checked ${formatWhen(status.lastCheckedAt)}` : 'not checked yet'}
             </span>
           </p>
-          <p className="muted">Checked automatically during your daily search.</p>
+          <p className="muted">
+            Finds confirmations from the past 90 days on the first check, adds missing applications without duplicates,
+            and updates existing statuses. Checked automatically during your daily search.
+          </p>
           <div className="actions">
             <button type="button" className="button button-primary button-small" onClick={() => run('check')} disabled={!!busy}>
               {busy === 'check' ? 'Checking Gmail…' : 'Check Gmail now'}

@@ -3,6 +3,7 @@ import { readJson, requireUser, type AppEnv } from './session'
 import { readDay, readStatus, STATUSES, type Status } from './status'
 import { readSubmission } from './submissions'
 import { ValidationError } from './validate'
+import { addedRunId } from './applications'
 
 // Job dashboard: details, notes, contacts, and applications added by hand or imported from a file.
 // Every query is scoped to the signed-in account.
@@ -64,24 +65,11 @@ function readDraft(body: Record<string, unknown>): Draft {
   }
 }
 
-// Added and imported jobs belong to a hidden per-account "run", because every job row needs one.
-async function addedRunId(c: Context<AppEnv>, userId: string) {
-  const id = `added-${userId}`
-  const now = Date.now()
-  await c.env.DB.prepare(
-    `INSERT OR IGNORE INTO runs (id, user_id, started_at, finished_at, status, ai_requests, jobs_found, note)
-     VALUES (?, ?, ?, ?, 'added', NULL, 0, 'Applications added by hand or imported')`,
-  )
-    .bind(id, userId, now, now)
-    .run()
-  return id
-}
-
 const sameRole = (company: string, title: string) => `${company.toLowerCase()}\n${title.toLowerCase()}`
 
 // Inserts added or imported applications, plus a history entry when they're past "applied".
 async function insertDrafts(c: Context<AppEnv>, userId: string, drafts: Draft[], origin: 'manual' | 'import') {
-  const runId = await addedRunId(c, userId)
+  const runId = await addedRunId(c.env.DB, userId)
   const now = Date.now()
   const rows = drafts.map((d) => {
     const id = crypto.randomUUID()

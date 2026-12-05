@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, ApiError, getMe, type Me } from './api'
+import { api, ApiError, clearAccount, getMe, type Me } from './api'
 import { AppShell } from './screens/AppShell'
 import { AuthScreen } from './screens/AuthScreen'
 import { Onboarding } from './screens/Onboarding'
@@ -15,7 +15,10 @@ async function loadState(): Promise<State> {
   try {
     return { status: 'ready', me: await getMe() }
   } catch (err) {
-    if (err instanceof ApiError && err.status === 401) return { status: 'signed-out' }
+    if (err instanceof ApiError && err.status === 401) {
+      clearAccount()
+      return { status: 'signed-out' }
+    }
     return { status: 'error', message: err instanceof Error ? err.message : 'Something went wrong.' }
   }
 }
@@ -40,11 +43,13 @@ export default function App() {
   async function signOut() {
     await api('/auth/logout', { method: 'POST' }).catch(() => undefined)
     window.location.hash = ''
+    clearAccount()
     setState({ status: 'signed-out' })
   }
 
   function onDeleted(notice: string) {
     window.location.hash = ''
+    clearAccount()
     setState({ status: 'signed-out', notice })
   }
 

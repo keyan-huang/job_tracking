@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { api, ApiError, type Me } from '../api'
 import { DeleteAccount } from '../components/DeleteAccount'
 import { HelperConnect } from '../components/HelperConnect'
+import { LinkedInUpload } from '../components/LinkedInUpload'
 import { ResumeUpload } from '../components/ResumeUpload'
 import { SavedAnswers } from '../components/SavedAnswers'
 import { SearchSettings } from '../components/SearchSettings'
@@ -68,7 +69,7 @@ export function ProfileTab({ me, onChanged, onDeleted }: Props) {
         )}
       </section>
 
-      <HelperConnect onConnected={onChanged} />
+      <HelperConnect accountName={me.user.name} onConnected={onChanged} />
       <SearchSettings />
       <UsageReport />
 
@@ -103,6 +104,8 @@ export function ProfileTab({ me, onChanged, onDeleted }: Props) {
           />
         )}
       </section>
+
+      <LinkedInUpload linkedin={me.linkedin} onChanged={onChanged} />
 
       <form onSubmit={save} className="stack" aria-labelledby="details-heading">
         <h2 id="details-heading">Your details</h2>

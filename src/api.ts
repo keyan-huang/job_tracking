@@ -4,7 +4,7 @@ export type SelfIdKey = 'gender' | 'race' | 'veteran' | 'disability' | 'workAuth
 export type SelfId = Partial<Record<SelfIdKey, string>>
 
 export type Me = {
-  user: { name: string; email: string }
+  user: { id: string; name: string; email: string }
   profile: {
     portfolioUrl: string
     linkedinUrl: string
@@ -17,6 +17,7 @@ export type Me = {
     aiConsent: boolean
   }
   resume: { fileName: string; size: number; uploadedAt: number; wordCount: number } | null
+  linkedin: { fileName: string; uploadedAt: number; wordCount: number } | null
 }
 
 export class ApiError extends Error {
@@ -29,12 +30,20 @@ export class ApiError extends Error {
 
 type RequestOptions = { method?: string; json?: unknown; form?: FormData }
 
+let activeAccountId: string | null = null
+export function clearAccount() {
+  activeAccountId = null
+}
+
 export async function api<T = { ok: true }>(path: string, options: RequestOptions = {}): Promise<T> {
   let response: Response
   try {
     response = await fetch(`/api${path}`, {
       method: options.method ?? (options.json || options.form ? 'POST' : 'GET'),
-      headers: options.json ? { 'Content-Type': 'application/json' } : undefined,
+      headers: {
+        ...(options.json ? { 'Content-Type': 'application/json' } : {}),
+        ...(activeAccountId && path !== '/me' && !path.startsWith('/auth/') ? { 'X-Jobpot-Account': activeAccountId } : {}),
+      },
       body: options.json ? JSON.stringify(options.json) : options.form,
       credentials: 'same-origin',
     })
@@ -107,7 +116,11 @@ export type DocSummary = {
 
 export type SavedAnswer = { key: string; question: string; answer: string; updatedAt: number }
 
-export const getMe = () => api<Me>('/me')
+export const getMe = async () => {
+  const me = await api<Me>('/me')
+  activeAccountId = me.user.id
+  return me
+}
 export const getHelperStatus = () => api<HelperStatus>('/helper/status')
 export const getJobs = () => api<{ jobs: Job[]; cutoffs: { closest: number; reach: number } }>('/jobs')
 export const getDocuments = () => api<{ documents: DocSummary[] }>('/documents')
@@ -115,7 +128,7 @@ export const getDocument = (id: string) => api<DocSummary & { content: string }>
 export const getAnswers = () => api<{ answers: SavedAnswer[] }>('/answers')
 
 export type AppStatus = 'saved' | 'applied' | 'in_review' | 'screen' | 'assessment' | 'interview' | 'offer' | 'rejected' | 'withdrawn'
-export type JobOrigin = 'search' | 'manual' | 'import'
+export type JobOrigin = 'search' | 'manual' | 'import' | 'email'
 export type UpdateSource = 'gmail' | 'manual' | 'import' | 'legacy_import'
 
 export type AppliedJob = {
@@ -208,22 +221,91 @@ export type ImportResult = {
   status: AppStatus | null
 }
 
-export type InsightsContent = {
-  total: number
+export type Evidence = 'shown' | 'partly' | 'missing'
+export type GapType = 'hard' | 'soft' | 'seniority' | 'field'
+
+export type ReportFact = {
+  jobId: string
+  level: 'entry' | 'mid' | 'senior' | 'staff' | 'manager' | null
+  yearsAsked: number | null
+  field: string
+  requirements: Array<{ name: string; type: GapType; required: boolean; resume: Evidence; linkedin: Evidence | null; portfolio: Evidence | null }>
+  likelyGap: GapType | 'unclear' | null
+}
+
+export type ProfileSource = {
+  score: number | null
+  targetTitle: boolean
+  topSkills: number | null
+  results: number | null
+  topGapEvidence: string
+  datesMatch: boolean
+}
+
+export type FixItem = {
+  kind: 'targeting' | 'project' | 'profile' | 'linkedin_keywords'
+  title: string
+  what: string
+  size: string
+  why: string
+  keywords?: Array<{ name: string; count: number | null; where: string[]; status: 'ready' | 'after_project' }>
+  alreadyOnLinkedin?: Array<{ name: string; count: number | null }>
+  headline?: string
+}
+
+// The Insight report the helper writes (see the jobpot-insights skill). Charts are computed on the page from `facts`.
+export type InsightReport = {
+  version: 2
+  userYears: number | null
+  verdict: string
   summary: string
-  jobs: Array<{ jobId: string; why: string }>
-  gaps: Array<{ name: string; count: number }>
-  longTerm: Array<{ name: string; count: number }>
-  projects: Array<{ title: string; what: string; closes: string[]; size: string; resumeLine: string }>
+  findings: Array<{ type: string; text: string; confidence: 'confirmed' | 'likely' | 'unknown' }>
+  facts: ReportFact[]
+  profile: {
+    sources: { resume: ProfileSource | null; linkedin: ProfileSource | null; portfolio: ProfileSource | null }
+    missing: Array<'linkedin' | 'portfolio'>
+    checklist: Array<{ ok: boolean; text: string }>
+  }
+  peers: {
+    people: number
+    companies: number
+    typicalYears: { low: number | null; high: number | null } | null
+    missingProjects: Array<{ name: string; detail: string; count: number | null; you: string }>
+    missingSkills: Array<{ name: string; type: 'hard' | 'soft'; count: number | null; you: string }>
+    matches: Array<{ name: string; count: number | null }>
+    note: string
+  } | null
+  market: {
+    pay: Array<{ level: string; low: number; high: number; years: string; source: string; location: string }>
+    quotes: Array<{ text: string; source: string; age: string; url: string }>
+    notRead: string[]
+  } | null
+  fixFirst: FixItem[]
+  notEnoughData: string[]
+}
+
+export type ReportApplication = {
+  id: string
+  title: string
+  company: string
+  url: string
+  group: 'forward' | 'stopped' | 'waiting'
+  outcome: 'forward' | 'rejected' | 'no_reply' | 'waiting'
+  furthest: AppStatus
+  appliedAt: number | null
+  postedAt: string
+  score: number | null
+  tailored: boolean
 }
 
 export type Insights = {
-  status: 'none' | 'pending' | 'ready' | 'failed'
+  status: 'none' | 'queued' | 'pending' | 'ready' | 'failed'
   error: string
   updatedAt: number | null
-  content: InsightsContent | null
-  jobs: Array<{ id: string; title: string; company: string; url: string; outcome: 'rejected' | 'no_reply' }>
-  newSinceAnalysis: number
+  // Reports from before the redesign have a different shape and are treated as missing.
+  content: InsightReport | Record<string, unknown> | null
+  applications: ReportApplication[]
+  newSinceReport: number
 }
 
 export const getInsights = () => api<Insights>('/insights')

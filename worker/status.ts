@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { readJson, requireUser, type AppEnv } from './session'
 import { recordSubmission } from './submissions'
 import { ValidationError } from './validate'
+import { addedRunId } from './applications'
 
 export const STATUSES = ['saved', 'applied', 'in_review', 'screen', 'assessment', 'interview', 'offer', 'rejected', 'withdrawn'] as const
 export type Status = (typeof STATUSES)[number]
@@ -34,7 +35,7 @@ export function readDay(value: unknown, label: string): number {
 }
 
 // The furthest stage an application reached, from its confirmed history and current status.
-function furthestStage(statuses: Array<string | null>, wasApplied: boolean): Status {
+export function furthestStage(statuses: Array<string | null>, wasApplied: boolean): Status {
   let best: Status = statuses[0] === 'saved' && !wasApplied ? 'saved' : 'applied'
   for (const value of statuses) {
     const status = STATUSES.find((s) => s === value)
@@ -152,6 +153,83 @@ statusRoutes.put('/jobs/:id/status', requireUser, async (c) => {
 
 export const helperStatusRoutes = new Hono<AppEnv>()
 
+helperStatusRoutes.post('/applications', async (c) => {
+  const body = await readJson(c)
+  if (!Array.isArray(body.applications) || !body.applications.length || body.applications.length > 20) {
+    throw new ValidationError('Send between 1 and 20 application confirmations at a time.')
+  }
+  const text = (value: unknown, label: string, max: number) => {
+    if (typeof value !== 'string' || !value.trim() || value.length > max) {
+      throw new ValidationError(`Each confirmation needs a ${label} of ${max} characters or fewer.`)
+    }
+    return value.trim().replace(/\s+/g, ' ')
+  }
+  const now = Date.now()
+  const applications = (body.applications as unknown[]).map(raw => {
+    if (!raw || typeof raw !== 'object') throw new ValidationError('Send each application confirmation as an object.')
+    const item = raw as Record<string, unknown>
+    const messageKey = text(item.messageKey, 'message reference', 64)
+    if (!/^[a-f0-9]{64}$/.test(messageKey)) throw new ValidationError('The confirmation message reference is invalid.')
+    if (typeof item.emailDate !== 'number' || !Number.isSafeInteger(item.emailDate) ||
+        item.emailDate < Date.UTC(2000, 0, 1) || item.emailDate > now + DAY_MS) {
+      throw new ValidationError('The confirmation needs a valid received date.')
+    }
+    return {
+      messageKey, emailDate: item.emailDate,
+      company: text(item.company, 'company', 200), title: text(item.title, 'job title', 200),
+      subject: text(item.subject, 'subject', 200), quote: text(item.quote, 'confirmation quote', 240),
+    }
+  })
+  const userId = c.get('userId')
+  const existing = await c.env.DB.prepare(
+    'SELECT id, company, title, applied_at, status, origin, gmail_message_key FROM jobs WHERE user_id = ?',
+  ).bind(userId).all<{ id: string; company: string; title: string; applied_at: number | null; status: Status; origin: string; gmail_message_key: string | null }>()
+  const role = (company: string, title: string) => `${company.trim().replace(/\s+/g, ' ').toLowerCase()}\n${title.trim().replace(/\s+/g, ' ').toLowerCase()}`
+  const seenMessages = new Set(existing.results.map(job => job.gmail_message_key).filter(key => key !== null))
+  const statements: D1PreparedStatement[] = []
+  const insertIndexes: number[] = []
+  let runId: string | null = null
+  for (const application of applications) {
+    if (seenMessages.has(application.messageKey)) continue
+    const matches = existing.results.filter(job => role(job.company, job.title) === role(application.company, application.title))
+    // Saved is a user choice; confirmed applications already tracked must keep their dates and later statuses.
+    if (matches.length > 1 || matches.some(job => job.applied_at !== null || job.status === 'saved')) continue
+    const match = matches[0]
+    if (match && match.origin !== 'search') continue
+    const id = match?.id ?? crypto.randomUUID()
+    insertIndexes.push(statements.length)
+    if (match) {
+      statements.push(c.env.DB.prepare(
+        `UPDATE jobs SET applied_at = ?, applied_date_unknown = 1, status = 'applied', status_at = ?, gmail_message_key = ?
+         WHERE id = ? AND user_id = ? AND applied_at IS NULL AND status <> 'saved' AND gmail_message_key IS NULL`,
+      ).bind(application.emailDate, application.emailDate, application.messageKey, id, userId))
+    } else {
+      runId ??= await addedRunId(c.env.DB, userId)
+      statements.push(c.env.DB.prepare(
+        `INSERT OR IGNORE INTO jobs
+         (id, user_id, run_id, url, title, company, location, work_type, source, apply_url, posted_at, score,
+          reason, found_at, applied_at, status, status_at, origin, applied_date_unknown, gmail_message_key)
+         SELECT ?, ?, ?, ?, ?, ?, '', 'unknown', 'gmail', '', '', 0, '', ?, ?, 'applied', ?, 'email', 1, ?
+         WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE user_id = ? AND lower(trim(company)) = ? AND lower(trim(title)) = ?)`,
+      ).bind(id, userId, runId, `jobpot:added/${id}`, application.title, application.company, now,
+        application.emailDate, application.emailDate, application.messageKey, userId,
+        application.company.toLowerCase(), application.title.toLowerCase()))
+    }
+    statements.push(c.env.DB.prepare(
+      `INSERT OR IGNORE INTO job_events (id, user_id, job_id, status, source, email_date, subject, quote, confidence, created_at)
+       SELECT ?, ?, ?, 'applied', 'gmail', ?, ?, ?, 'high', ?
+       WHERE EXISTS (SELECT 1 FROM jobs WHERE id = ? AND user_id = ? AND gmail_message_key = ?)`,
+    ).bind(`gmail-${userId}-${application.messageKey}`, userId, id, application.emailDate, application.subject,
+      application.quote, application.emailDate, id, userId, application.messageKey))
+    seenMessages.add(application.messageKey)
+    existing.results.push({ id, company: application.company, title: application.title, applied_at: application.emailDate,
+      status: 'applied', origin: match?.origin ?? 'email', gmail_message_key: application.messageKey })
+  }
+  const result = statements.length ? await c.env.DB.batch(statements) : []
+  const added = insertIndexes.reduce((total, index) => total + result[index].meta.changes, 0)
+  return c.json({ added, skipped: applications.length - added })
+})
+
 helperStatusRoutes.get('/applied', async (c) => {
   const rows = await c.env.DB.prepare(
     "SELECT id, title, company, applied_at, status FROM jobs WHERE user_id = ? AND applied_at IS NOT NULL AND status <> 'saved' ORDER BY applied_at",
@@ -159,6 +237,7 @@ helperStatusRoutes.get('/applied', async (c) => {
     .bind(c.get('userId'))
     .all<{ id: string; title: string; company: string; applied_at: number; status: Status }>()
   return c.json({
+    discoveryEnabled: true,
     jobs: rows.results.map((r) => ({ id: r.id, title: r.title, company: r.company, appliedAt: r.applied_at, status: r.status })),
   })
 })

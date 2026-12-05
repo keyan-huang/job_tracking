@@ -77,7 +77,7 @@ privacyRoutes.get('/usage', requireUser, async (c) => {
 // Child tables first, so the delete works whether or not the database enforces cascades.
 const USER_TABLES = [
   'job_submissions', 'job_imports', 'job_contacts', 'job_events', 'documents', 'jobs', 'runs', 'answers', 'insights', 'ai_usage', 'settings',
-  'helper_tokens', 'pairing_codes', 'sessions', 'resume_files', 'resumes', 'profiles',
+  'helper_tokens', 'pairing_codes', 'sessions', 'resume_files', 'resumes', 'linkedin_profiles', 'profiles',
 ]
 
 privacyRoutes.delete('/account', requireUser, async (c) => {

@@ -108,16 +108,23 @@ type ProfileRow = {
   size: number | null
   uploaded_at: number | null
   text: string | null
+  linkedin_file_name: string | null
+  linkedin_uploaded_at: number | null
+  linkedin_text: string | null
 }
+
+const wordCount = (text: string | null) => (text ?? '').split(/\s+/).filter(Boolean).length
 
 app.get('/me', requireUser, async (c) => {
   const row = await c.env.DB.prepare(
     `SELECT u.name, u.email, p.portfolio_url, p.linkedin_url, p.target_titles, p.target_locations, p.work_types, p.summary, p.summary_updated_at,
             p.self_id, p.ai_consent,
-            r.file_name, r.size, r.uploaded_at, r.text
+            r.file_name, r.size, r.uploaded_at, r.text,
+            l.file_name AS linkedin_file_name, l.uploaded_at AS linkedin_uploaded_at, l.text AS linkedin_text
      FROM users u
      JOIN profiles p ON p.user_id = u.id
      LEFT JOIN resumes r ON r.user_id = u.id
+     LEFT JOIN linkedin_profiles l ON l.user_id = u.id
      WHERE u.id = ?`,
   )
     .bind(c.get('userId'))
@@ -125,7 +132,7 @@ app.get('/me', requireUser, async (c) => {
   if (!row) return c.json({ error: 'Log in to continue.' }, 401)
 
   return c.json({
-    user: { name: row.name, email: row.email },
+    user: { id: c.get('userId'), name: row.name, email: row.email },
     profile: {
       portfolioUrl: row.portfolio_url,
       linkedinUrl: row.linkedin_url,
@@ -142,8 +149,11 @@ app.get('/me', requireUser, async (c) => {
           fileName: row.file_name,
           size: row.size,
           uploadedAt: row.uploaded_at,
-          wordCount: (row.text ?? '').split(/\s+/).filter(Boolean).length,
+          wordCount: wordCount(row.text),
         }
+      : null,
+    linkedin: row.linkedin_file_name
+      ? { fileName: row.linkedin_file_name, uploadedAt: row.linkedin_uploaded_at, wordCount: wordCount(row.linkedin_text) }
       : null,
   })
 })
@@ -240,6 +250,27 @@ app.get('/resume/file', requireUser, async (c) => {
       'Cache-Control': 'private, no-store',
     },
   })
+})
+
+// Text read in the browser from the LinkedIn "Save to PDF" export. Only the text is stored.
+app.put('/linkedin', requireUser, async (c) => {
+  const body = await readJson(c)
+  const fileName = typeof body.fileName === 'string' ? body.fileName.trim().slice(0, 200) : ''
+  const text = typeof body.text === 'string' ? body.text.trim() : ''
+  if (!fileName.toLowerCase().endsWith('.pdf')) throw new ValidationError('Upload the PDF that LinkedIn makes with More > Save to PDF.')
+  if (text.length < MIN_RESUME_TEXT) {
+    throw new ValidationError("We couldn't read text from this PDF. Save it again from LinkedIn with More > Save to PDF, then upload it.")
+  }
+  if (text.length > MAX_RESUME_TEXT) throw new ValidationError('This LinkedIn PDF is too long. Upload the PDF LinkedIn makes for your profile.')
+  await c.env.DB.prepare('INSERT OR REPLACE INTO linkedin_profiles (user_id, file_name, text, uploaded_at) VALUES (?, ?, ?, ?)')
+    .bind(c.get('userId'), fileName, text, Date.now())
+    .run()
+  return c.json({ ok: true })
+})
+
+app.delete('/linkedin', requireUser, async (c) => {
+  await c.env.DB.prepare('DELETE FROM linkedin_profiles WHERE user_id = ?').bind(c.get('userId')).run()
+  return c.json({ ok: true })
 })
 
 app.route('/', helperRoutes)
