@@ -130,7 +130,7 @@ Each step is tested before the next one starts.
    - Status rules run first; only unclear emails go to Copilot (one batch). Statuses only move forward (Rejected can follow any); unsure updates wait for the user to confirm. No reply = Applied or In review for 30+ days.
    - Checked during each daily search and with **Check Gmail now**. Users can also set a status by hand.
    - **Draft message** writes a LinkedIn note (Copy) and an email saved to Gmail Drafts with no recipient.
-6. **Insights (Tab 3):** the whole-picture Insight report (see Tab 3). _Status: redesigned and built locally; tested with made-up data._
+6. **Insights (Tab 3):** the whole-picture Insight report (see Tab 3). _Status: live since December 4, 2026 (migration 0011 applied); tested with made-up data._
    - Copilot reads every application, the résumé, the LinkedIn PDF text, the portfolio, and public pages on the user's computer, and returns per-job facts plus the report sections. The helper keeps only the expected fields and enforces the small-data and soft-skill rules in code.
    - Runs only with **Generate report**; the daily search no longer refreshes Insights.
 7. **Usage and privacy:** Tab 4 token report, sensitive-info consent, delete account, privacy policy page. _Status: built and tested locally._
